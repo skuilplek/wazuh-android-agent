@@ -137,6 +137,9 @@ class DeepCollector(private val context: Context) {
 }
 
 private const val FIRST_APP_UID = 10_000
+
+/** ADB and Shizuku. It can do more than an app, but it is not the system. */
+private const val SHELL_UID = 2_000
 private const val DAY_MS = 24 * 60 * 60 * 1000L
 internal const val REFUSALS_TO_REPORT = 3
 
@@ -182,7 +185,7 @@ internal fun suspicion(process: RunningProcess): String? {
     val name = process.command.substringAfterLast('/')
     val fromData = process.command.startsWith("/data/") && !process.command.startsWith("/data/adb/")
     return when {
-        fromData && process.uid < FIRST_APP_UID -> "system_rights_from_data"
+        fromData && process.uid < FIRST_APP_UID && process.uid != SHELL_UID -> "system_rights_from_data"
         fromData -> "program_from_data"
         process.uid >= FIRST_APP_UID && name in SHELL_TOOLS -> "shell_in_app"
         else -> null

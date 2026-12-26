@@ -42,6 +42,7 @@ class DeepFindingsTest {
     @Test
     fun picksOutUnusualPrograms() {
         assertEquals("system_rights_from_data", suspicion(RunningProcess(0, "/data/local/tmp/x")))
+        assertEquals("program_from_data", suspicion(RunningProcess(2000, "/data/local/tmp/x")))
         assertEquals("program_from_data", suspicion(RunningProcess(10150, "/data/data/com.example.spy/files/x")))
         assertEquals("shell_in_app", suspicion(RunningProcess(10150, "/system/bin/sh")))
         assertNull(suspicion(RunningProcess(0, "/data/adb/magiskd")))
