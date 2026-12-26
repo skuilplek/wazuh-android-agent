@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -20,6 +22,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -41,7 +44,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import io.github.hannescoetzee.wazuhagent.queue.RecentEvent
+import io.github.hannescoetzee.wazuhagent.queue.HistoryEvent
+import io.github.hannescoetzee.wazuhagent.ui.EventGroup
 import io.github.hannescoetzee.wazuhagent.ui.theme.AppIcons
 import io.github.hannescoetzee.wazuhagent.ui.theme.WazuhBlue
 
@@ -92,9 +96,9 @@ fun EventTypeIcon(type: String, modifier: Modifier = Modifier, size: Dp = 36.dp)
     }
 }
 
-/** One-line row for previews: icon, type, time and delivery state. */
+/** Row for previews: icon, what happened, when, and delivery state. */
 @Composable
-fun CompactEventRow(event: RecentEvent, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun CompactEventRow(event: HistoryEvent, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -105,27 +109,24 @@ fun CompactEventRow(event: RecentEvent, onClick: () -> Unit, modifier: Modifier 
         EventTypeIcon(event.type)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
+            Text(event.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
-                event.type.ifEmpty { "unknown" },
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                formatTime(event.createdAt),
+                "${formatDay(localDate(event.createdAt))}, ${formatTime(event.createdAt)}",
                 style = MaterialTheme.typography.bodySmall,
-                fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        SentBadge(event.sent)
+        Spacer(Modifier.width(8.dp))
+        DeliveryBadge(event.delivery)
     }
 }
 
-/** Expandable card for the events list: a field summary when collapsed, the full JSON when expanded. */
+/** Expandable card for one group of repeats. Expanded, it lists each one and shows the JSON of the one picked. */
 @Composable
-fun EventCard(event: RecentEvent, modifier: Modifier = Modifier) {
-    var expanded by rememberSaveable(event.id) { mutableStateOf(false) }
+fun EventCard(group: EventGroup, onOpenApp: ((String) -> Unit)?, modifier: Modifier = Modifier) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var pickedId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val newest = group.newest
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = CardShape,
@@ -137,43 +138,58 @@ fun EventCard(event: RecentEvent, modifier: Modifier = Modifier) {
             Modifier.padding(12.dp).animateContentSize(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                EventTypeIcon(event.type, size = 32.dp)
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    event.type.ifEmpty { "unknown" },
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    formatTime(event.createdAt),
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Row {
+                EventTypeIcon(newest.type, size = 36.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(newest.title, style = MaterialTheme.typography.titleSmall)
+                    if (newest.detail.isNotEmpty()) {
+                        Text(
+                            newest.detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = if (expanded) Int.MAX_VALUE else 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
                 Spacer(Modifier.width(8.dp))
-                SentBadge(event.sent)
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        formatTime(newest.createdAt),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    DeliveryBadge(group.delivery)
+                    if (group.events.size > 1) {
+                        Text("${group.events.size} events", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
             }
             if (expanded) {
-                ExpandedJson(event)
-            } else {
-                Text(
-                    remember(event.id) { summarizeEvent(event.message) },
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    fontFamily = FontFamily.Monospace,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                val picked = group.events.firstOrNull { it.id == pickedId } ?: newest
+                if (group.events.size > 1) Occurrences(group.events, picked.id) { pickedId = it }
+                ExpandedJson(picked, onOpenApp)
             }
         }
     }
 }
 
 @Composable
-private fun ExpandedJson(event: RecentEvent) {
+private fun Occurrences(events: List<HistoryEvent>, pickedId: Long, onPick: (Long) -> Unit) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(events, key = { it.id }) { event ->
+            FilterChip(
+                selected = event.id == pickedId,
+                onClick = { onPick(event.id) },
+                label = { Text(formatTime(event.createdAt)) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExpandedJson(event: HistoryEvent, onOpenApp: ((String) -> Unit)?) {
     val pretty = remember(event.id) { prettyJson(event.message) }
     val clipboard = LocalClipboardManager.current
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -191,10 +207,20 @@ private fun ExpandedJson(event: RecentEvent) {
                 )
             }
         }
-        TextButton(onClick = { clipboard.setText(AnnotatedString(pretty)) }) {
-            Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Copy JSON")
+        Row {
+            TextButton(onClick = { clipboard.setText(AnnotatedString(pretty)) }) {
+                Icon(AppIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Copy JSON")
+            }
+            val packageName = event.packageName
+            if (onOpenApp != null && packageName != null) {
+                TextButton(onClick = { onOpenApp(packageName) }) {
+                    Icon(AppIcons.Apps, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("View app")
+                }
+            }
         }
     }
 }

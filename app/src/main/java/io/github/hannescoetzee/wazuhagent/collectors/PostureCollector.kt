@@ -69,6 +69,9 @@ class PostureCollector(private val context: Context) {
         }
     }
 
+    /** The checks failing right now, without reporting anything. */
+    fun currentFindings(): List<PostureFinding> = findings(snapshot()).map { (check, detail) -> PostureFinding(check, detail) }
+
     /** Failing checks as check id to human-readable detail. */
     private fun findings(s: JSONObject): List<Pair<String, String>> = buildList {
         if (!s.optBoolean("device_secure", true)) add("screen_lock" to "No PIN, pattern or password is set")
@@ -207,3 +210,6 @@ class PostureCollector(private val context: Context) {
         private val lock = Mutex()
     }
 }
+
+/** One failing posture check. [check] is the id sent in `posture_finding`. */
+data class PostureFinding(val check: String, val detail: String)

@@ -36,4 +36,6 @@ These are current behavior. A review finding is a change that breaks one, or a f
 
 ## What this app is not
 
-Do not recommend Hilt, Clean Architecture layers, Retrofit, OkHttp, Firebase, or a second networking stack. UI changes stay in the existing Compose screens (`Status`, `Events`, `Settings`) and `MainViewModel`.
+Do not recommend Hilt, Clean Architecture layers, Retrofit, OkHttp, Firebase, or a second networking stack. UI changes stay in the existing Compose tabs (`Status`, `Events`, `Apps`, `Settings`), `MainViewModel` and `AppsViewModel`.
+
+The app screens only read. `InstalledApps` and `PostureCollector.currentFindings` never enqueue an event.

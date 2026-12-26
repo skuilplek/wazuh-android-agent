@@ -3,8 +3,10 @@ package io.github.hannescoetzee.wazuhagent
 import android.app.Application
 import android.content.Context
 import io.github.hannescoetzee.wazuhagent.collectors.AgentLog
+import io.github.hannescoetzee.wazuhagent.collectors.AppLabels
 import io.github.hannescoetzee.wazuhagent.queue.EventDatabase
 import io.github.hannescoetzee.wazuhagent.queue.EventQueue
+import io.github.hannescoetzee.wazuhagent.queue.HistoryDao
 import io.github.hannescoetzee.wazuhagent.service.Notifications
 import io.github.hannescoetzee.wazuhagent.storage.SecureStore
 import kotlinx.coroutines.CoroutineScope
@@ -13,8 +15,10 @@ import kotlinx.coroutines.SupervisorJob
 
 class WazuhAgentApp : Application() {
     val store: SecureStore by lazy { SecureStore(this) }
+    private val database: EventDatabase by lazy { EventDatabase.create(this) }
+    val history: HistoryDao by lazy { database.history() }
     val queue: EventQueue by lazy {
-        EventQueue(EventDatabase.create(this).events()) { total ->
+        EventQueue(database.events(), appLabel = AppLabels(packageManager)::of) { total ->
             AgentLog.warn("Event queue is full. Dropped the $total oldest events since the app started")
         }
     }

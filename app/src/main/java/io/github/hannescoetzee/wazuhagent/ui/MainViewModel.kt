@@ -1,14 +1,18 @@
 package io.github.hannescoetzee.wazuhagent.ui
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.hannescoetzee.wazuhagent.DeviceInfo
 import io.github.hannescoetzee.wazuhagent.admin.OrgPolicy
 import io.github.hannescoetzee.wazuhagent.app
 import io.github.hannescoetzee.wazuhagent.collectors.CollectorManager
+import io.github.hannescoetzee.wazuhagent.collectors.PostureCollector
+import io.github.hannescoetzee.wazuhagent.collectors.PostureFinding
 import io.github.hannescoetzee.wazuhagent.collectors.PostureWorker
-import io.github.hannescoetzee.wazuhagent.queue.RecentEvents
+import io.github.hannescoetzee.wazuhagent.queue.HistoryEvent
+import io.github.hannescoetzee.wazuhagent.queue.TypeCount
 import io.github.hannescoetzee.wazuhagent.service.AgentForegroundService
 import io.github.hannescoetzee.wazuhagent.service.AgentState
 import io.github.hannescoetzee.wazuhagent.service.Enroller
@@ -16,14 +20,24 @@ import io.github.hannescoetzee.wazuhagent.storage.ManagerConfig
 import io.github.hannescoetzee.wazuhagent.storage.enrollmentPassword
 import io.github.hannescoetzee.wazuhagent.storage.validatedManagerConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.ZoneId
 
 data class SetupForm(
     val host: String = "",
@@ -64,6 +78,24 @@ data class UiState(
     val hasSavedPassword: Boolean get() = form.host.trim().equals(savedPasswordHost, ignoreCase = true)
 }
 
+/** What the Events screen shows. [limit] grows as the list is scrolled. */
+data class EventFilter(
+    val type: String? = null,
+    val packageName: String? = null,
+    val search: String = "",
+    val limit: Int = PAGE,
+) {
+    val active: Boolean get() = type != null || packageName != null || search.isNotBlank()
+
+    companion object {
+        const val PAGE = 200
+    }
+}
+
+private const val PREVIEW_EVENTS = 5
+private const val TAG = "MainViewModel"
+
+@OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val store = application.app.store
     private val queue = application.app.queue
@@ -73,7 +105,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val status = AgentState.status
     val queueSize: StateFlow<Int> = queue.size.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
-    val recentEvents = RecentEvents.events
+
+    private val history = application.app.history
+    val recentEvents: StateFlow<List<HistoryEvent>> = history.observe(null, null, "", PREVIEW_EVENTS).whileShown(emptyList())
+    val eventTypes: StateFlow<List<TypeCount>> = history.observeTypes().whileShown(emptyList())
+
+    private val _eventFilter = MutableStateFlow(EventFilter())
+    val eventFilter: StateFlow<EventFilter> = _eventFilter.asStateFlow()
+
+    /** Null until the first read, so an empty history is not announced while it loads. */
+    val events: StateFlow<List<HistoryEvent>?> = _eventFilter
+        .flatMapLatest { history.observe(it.type, it.packageName, it.search.trim(), it.limit) }
+        .whileShown(null)
+
+    private val _activityRange = MutableStateFlow(ActivityRange.TODAY)
+    val activityRange: StateFlow<ActivityRange> = _activityRange.asStateFlow()
+    val activity: StateFlow<List<ActivityBucket>> = combine(_activityRange, minutes()) { range, now -> range to now }
+        .flatMapLatest { (range, now) ->
+            val zone = ZoneId.systemDefault()
+            history.observeTimes(range.startMillis(now.atZone(zone).toLocalDate(), zone))
+                .map { activityBuckets(it, range, now, zone) }
+        }
+        .flowOn(Dispatchers.Default)
+        .whileShown(emptyList())
+
+    private val _findings = MutableStateFlow(emptyList<PostureFinding>())
+    val findings: StateFlow<List<PostureFinding>> = _findings.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -171,7 +228,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun clearRecentEvents() = RecentEvents.clear()
+    /** Reads the posture checks for the Status screen. Reporting stays with the collectors. */
+    fun refreshFindings() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { PostureCollector(getApplication()).currentFindings() }
+                .onSuccess { _findings.value = it }
+                .onFailure { Log.w(TAG, "Could not read the posture checks", it) }
+        }
+    }
+
+    fun setActivityRange(range: ActivityRange) { _activityRange.value = range }
+
+    /** A changed filter starts again from the newest events. */
+    fun filterEvents(transform: (EventFilter) -> EventFilter) =
+        _eventFilter.update { transform(it).copy(limit = EventFilter.PAGE) }
+
+    fun loadMoreEvents() = _eventFilter.update { it.copy(limit = it.limit + EventFilter.PAGE) }
+
+    /** Empties the history on this phone. Events still waiting in the queue are sent as usual. */
+    fun clearHistory() {
+        viewModelScope.launch(Dispatchers.IO) { history.clear() }
+    }
+
+    private fun <T> Flow<T>.whileShown(initial: T): StateFlow<T> =
+        stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initial)
+
+    /** Moves the chart on to the next hour or day while it is on screen. */
+    private fun minutes(): Flow<Instant> = flow {
+        while (true) {
+            emit(Instant.now())
+            delay(60_000)
+        }
+    }
 
     fun consumeMessage(message: String) = _ui.update { if (it.message == message) it.copy(message = null) else it }
 

@@ -7,6 +7,7 @@ Review only the areas this agent actually has. Skip authentication flows and tam
 - The agent key, enrollment password, and certificate pin live in `SecureStore` (`EncryptedSharedPreferences`, Keystore AES-256-GCM). A new secret in plain `SharedPreferences`, a file, or a log line is a finding.
 - The enrollment password is stored only until the phone is enrolled, never shown after it is stored, and only sent to the host it was saved with.
 - `allowBackup` stays false. `data_extraction_rules.xml` keeps excluding shared preferences, databases, and files from cloud backup and device transfer. Do not narrow those excludes.
+- The Room `history` table keeps a copy of each event for 30 days, up to 20,000 rows, for the Events and Apps screens. It stays in the same database, under the same backup excludes.
 - The Room queue holds event JSON, which can include posture and network data. Do not log queue payloads, `AgentKey`, the enrollment password, or the raw AES key. `AgentLog` messages stay free of those values.
 - `androidx.security.crypto` is deprecated. Replacing it is a separate change with a migration of existing prefs. Do not swap it for plaintext storage in a review fix.
 

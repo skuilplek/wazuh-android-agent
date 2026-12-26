@@ -1,5 +1,8 @@
 package io.github.hannescoetzee.wazuhagent.ui
 
+import android.app.admin.DevicePolicyManager
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,18 +33,25 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.hannescoetzee.wazuhagent.DeviceInfo
 import io.github.hannescoetzee.wazuhagent.collectors.Capability
-import io.github.hannescoetzee.wazuhagent.queue.RecentEvent
+import io.github.hannescoetzee.wazuhagent.collectors.PostureFinding
+import io.github.hannescoetzee.wazuhagent.queue.HistoryEvent
+import io.github.hannescoetzee.wazuhagent.queue.postureCheckDetail
+import io.github.hannescoetzee.wazuhagent.queue.postureCheckTitle
 import io.github.hannescoetzee.wazuhagent.service.AgentStatus
 import io.github.hannescoetzee.wazuhagent.service.ConnectionState
+import io.github.hannescoetzee.wazuhagent.ui.components.ActivityCard
 import io.github.hannescoetzee.wazuhagent.ui.components.CardShape
 import io.github.hannescoetzee.wazuhagent.ui.components.CompactEventRow
 import io.github.hannescoetzee.wazuhagent.ui.components.ScreenHeader
@@ -54,8 +64,6 @@ import io.github.hannescoetzee.wazuhagent.ui.components.rememberNow
 import io.github.hannescoetzee.wazuhagent.ui.theme.AppIcons
 import io.github.hannescoetzee.wazuhagent.ui.theme.WazuhThemeColors
 
-private const val PREVIEW_EVENTS = 5
-
 @Composable
 fun StatusScreen(
     ui: UiState,
@@ -63,8 +71,12 @@ fun StatusScreen(
     queueSize: Int,
     capabilities: List<Capability>,
     suPresent: Boolean,
-    events: List<RecentEvent>,
+    findings: List<PostureFinding>,
+    events: List<HistoryEvent>,
+    activity: List<ActivityBucket>,
+    activityRange: ActivityRange,
     permissions: PermissionActions,
+    onActivityRange: (ActivityRange) -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onOpenEvents: () -> Unit,
@@ -98,7 +110,9 @@ fun StatusScreen(
                 }
             }
 
-            AttentionCard(capabilities.missingGrantable(suPresent), permissions)
+            AttentionCard(findings, capabilities.missingGrantable(suPresent), permissions)
+
+            if (ui.enrollment != null) ActivityCard(activity, activityRange, onActivityRange)
 
             SectionCard(
                 title = "Recent events",
@@ -111,13 +125,13 @@ fun StatusScreen(
             ) {
                 if (events.isEmpty()) {
                     Text(
-                        "No events since the app started",
+                        "No events in the last 30 days",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
                     Column {
-                        events.take(PREVIEW_EVENTS).forEachIndexed { index, event ->
+                        events.forEachIndexed { index, event ->
                             if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             CompactEventRow(event, onClick = onOpenEvents)
                         }
@@ -193,52 +207,89 @@ private fun HeroCard(ui: UiState, status: AgentStatus, onOpenSettings: () -> Uni
 }
 
 @Composable
-private fun AttentionCard(missing: List<Capability>, permissions: PermissionActions) {
-    if (missing.isEmpty()) return
-    val colors = WazuhThemeColors.status
+private fun AttentionCard(findings: List<PostureFinding>, missing: List<Capability>, permissions: PermissionActions) {
+    if (findings.isEmpty() && missing.isEmpty()) return
+    val context = LocalContext.current
     SectionCard(
         title = "Needs attention",
         icon = Icons.Filled.Warning,
-        iconTint = colors.warning,
+        iconTint = if (findings.any { it.severe }) MaterialTheme.colorScheme.error else WazuhThemeColors.status.warning,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            missing.forEach { capability ->
-                val onAllow = permissions.forCapability(capability.name)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.medium)
-                        .background(colors.warningContainer)
-                        .then(if (onAllow != null) Modifier.clickable(onClick = onAllow) else Modifier)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.size(32.dp).background(colors.warning.copy(alpha = 0.18f), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            PermissionActions.icon(capability.name),
-                            contentDescription = null,
-                            tint = colors.warning,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(capability.label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            capability.reason,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (onAllow != null) {
-                        Spacer(Modifier.width(8.dp))
-                        Text("Allow", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    }
-                }
+            findings.sortedByDescending { it.severe }.forEach { finding ->
+                val fix = remember(finding.check) { finding.fixIntent()?.takeIf { it.resolveActivity(context.packageManager) != null } }
+                AttentionRow(
+                    icon = AppIcons.Shield,
+                    title = postureCheckTitle(finding.check),
+                    detail = postureCheckDetail(finding.check, finding.detail),
+                    severe = finding.severe,
+                    action = "Fix",
+                    onClick = fix?.let { intent -> { runCatching { context.startActivity(intent) } } },
+                )
             }
+            missing.forEach { capability ->
+                AttentionRow(
+                    icon = PermissionActions.icon(capability.name),
+                    title = capability.label,
+                    detail = capability.reason,
+                    severe = false,
+                    action = "Allow",
+                    onClick = permissions.forCapability(capability.name),
+                )
+            }
+        }
+    }
+}
+
+/** The checks the manager's rules raise at level 10 or higher. */
+private val PostureFinding.severe: Boolean
+    get() = check in setOf("screen_lock", "encryption", "root", "adb_wifi", "verified_boot")
+
+/** The settings page that fixes the problem, or null when no setting does. */
+private fun PostureFinding.fixIntent(): Intent? = when (check) {
+    "screen_lock" -> Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD)
+    "encryption" -> Intent(Settings.ACTION_SECURITY_SETTINGS)
+    "adb", "adb_wifi", "developer_options" -> Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+    "security_patch" -> Intent("android.settings.SYSTEM_UPDATE_SETTINGS")
+    else -> null
+}
+
+@Composable
+private fun AttentionRow(
+    icon: ImageVector,
+    title: String,
+    detail: String,
+    severe: Boolean,
+    action: String,
+    onClick: (() -> Unit)?,
+) {
+    val tint = if (severe) MaterialTheme.colorScheme.error else WazuhThemeColors.status.warning
+    val container = if (severe) MaterialTheme.colorScheme.errorContainer else WazuhThemeColors.status.warningContainer
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(container)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(32.dp).background(tint.copy(alpha = 0.18f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium)
+            if (detail.isNotEmpty()) {
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (onClick != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(action, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
     }
 }

@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hannescoetzee.wazuhagent.collectors.Capability
 import io.github.hannescoetzee.wazuhagent.ui.theme.AppIcons
@@ -37,12 +38,14 @@ import io.github.hannescoetzee.wazuhagent.ui.theme.AppIcons
 enum class Tab(val label: String) {
     STATUS("Status"),
     EVENTS("Events"),
+    APPS("Apps"),
     SETTINGS("Settings");
 
     val icon: ImageVector
         get() = when (this) {
             STATUS -> AppIcons.VerifiedUser
             EVENTS -> Icons.AutoMirrored.Filled.List
+            APPS -> AppIcons.Apps
             SETTINGS -> Icons.Filled.Settings
         }
 }
@@ -50,6 +53,7 @@ enum class Tab(val label: String) {
 @Composable
 fun AppScaffold(
     viewModel: MainViewModel,
+    appsViewModel: AppsViewModel,
     capabilities: List<Capability>,
     suPresent: Boolean,
     permissions: PermissionActions,
@@ -57,13 +61,28 @@ fun AppScaffold(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
     val queueSize by viewModel.queueSize.collectAsStateWithLifecycle()
-    val events by viewModel.recentEvents.collectAsStateWithLifecycle()
+    val findings by viewModel.findings.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(viewModel) {
+        viewModel.refreshFindings()
+        onPauseOrDispose { }
+    }
 
     var tab by rememberSaveable { mutableStateOf<Tab?>(null) }
     LaunchedEffect(ui.loaded) {
         if (ui.loaded && tab == null) tab = if (ui.enrollment == null) Tab.SETTINGS else Tab.STATUS
     }
     BackHandler(tab != null && tab != Tab.STATUS) { tab = Tab.STATUS }
+
+    // The app open on the Apps tab, and the tab it was opened from.
+    var openApp by rememberSaveable { mutableStateOf<String?>(null) }
+    var openProfile by rememberSaveable { mutableStateOf(false) }
+    var openedFrom by rememberSaveable { mutableStateOf(Tab.APPS) }
+    val showApp = { packageName: String, from: Tab ->
+        openApp = packageName
+        openProfile = false
+        openedFrom = from
+        tab = Tab.APPS
+    }
 
     val snackbar = remember { SnackbarHostState() }
     var snackIsError by remember { mutableStateOf(false) }
@@ -78,7 +97,7 @@ fun AppScaffold(
         viewModel.consumeMessage(message)
     }
 
-    val attentionCount = capabilities.missingGrantable(suPresent).size
+    val attentionCount = findings.size + capabilities.missingGrantable(suPresent).size
     val stateHolder = rememberSaveableStateHolder()
 
     Scaffold(
@@ -98,9 +117,13 @@ fun AppScaffold(
                 Tab.entries.forEach { item ->
                     NavigationBarItem(
                         selected = tab == item,
-                        onClick = { tab = item },
+                        onClick = {
+                            // Tapping Apps again, or later, starts at the list.
+                            if (item == Tab.APPS) openApp = null
+                            tab = item
+                        },
                         icon = {
-                            BadgedBox(badge = { if (item == Tab.SETTINGS && attentionCount > 0) Badge() }) {
+                            BadgedBox(badge = { if (item == Tab.STATUS && attentionCount > 0) Badge { Text("$attentionCount") } }) {
                                 Icon(item.icon, contentDescription = null)
                             }
                         },
@@ -114,20 +137,76 @@ fun AppScaffold(
             val current = tab ?: return@Box
             stateHolder.SaveableStateProvider(current.name) {
                 when (current) {
-                    Tab.STATUS -> StatusScreen(
-                        ui = ui,
-                        status = status,
-                        queueSize = queueSize,
-                        capabilities = capabilities,
-                        suPresent = suPresent,
-                        events = events,
-                        permissions = permissions,
-                        onStart = viewModel::startAgent,
-                        onStop = viewModel::stopAgent,
-                        onOpenEvents = { tab = Tab.EVENTS },
-                        onOpenSettings = { tab = Tab.SETTINGS },
-                    )
-                    Tab.EVENTS -> EventsScreen(events = events, onClear = viewModel::clearRecentEvents)
+                    Tab.STATUS -> {
+                        val events by viewModel.recentEvents.collectAsStateWithLifecycle()
+                        val activity by viewModel.activity.collectAsStateWithLifecycle()
+                        val activityRange by viewModel.activityRange.collectAsStateWithLifecycle()
+                        StatusScreen(
+                            ui = ui,
+                            status = status,
+                            queueSize = queueSize,
+                            capabilities = capabilities,
+                            suPresent = suPresent,
+                            findings = findings,
+                            events = events,
+                            activity = activity,
+                            activityRange = activityRange,
+                            permissions = permissions,
+                            onActivityRange = viewModel::setActivityRange,
+                            onStart = viewModel::startAgent,
+                            onStop = viewModel::stopAgent,
+                            onOpenEvents = {
+                                viewModel.filterEvents { EventFilter() }
+                                tab = Tab.EVENTS
+                            },
+                            onOpenSettings = { tab = Tab.SETTINGS },
+                        )
+                    }
+                    Tab.EVENTS -> {
+                        val events by viewModel.events.collectAsStateWithLifecycle()
+                        val types by viewModel.eventTypes.collectAsStateWithLifecycle()
+                        val filter by viewModel.eventFilter.collectAsStateWithLifecycle()
+                        EventsScreen(
+                            events = events,
+                            types = types,
+                            filter = filter,
+                            onFilter = viewModel::filterEvents,
+                            onLoadMore = viewModel::loadMoreEvents,
+                            onClear = viewModel::clearHistory,
+                            onOpenApp = { showApp(it, Tab.EVENTS) },
+                        )
+                    }
+                    Tab.APPS -> {
+                        val packageName = openApp
+                        // Each page keeps its own scroll position while another one covers it.
+                        val pages = rememberSaveableStateHolder()
+                        val closeApp = {
+                            openApp = null
+                            tab = openedFrom
+                        }
+                        when {
+                            packageName == null -> pages.SaveableStateProvider("list") {
+                                AppsScreen(appsViewModel, onOpen = { showApp(it, Tab.APPS) })
+                            }
+                            openProfile -> {
+                                BackHandler { openProfile = false }
+                                AppProfileScreen(packageName, appsViewModel, onBack = { openProfile = false })
+                            }
+                            else -> pages.SaveableStateProvider(packageName) {
+                                BackHandler(onBack = closeApp)
+                                AppDetailScreen(
+                                    packageName,
+                                    appsViewModel,
+                                    onBack = closeApp,
+                                    onOpenProfile = { openProfile = true },
+                                    onOpenEvents = {
+                                        viewModel.filterEvents { EventFilter(packageName = packageName) }
+                                        tab = Tab.EVENTS
+                                    },
+                                )
+                            }
+                        }
+                    }
                     Tab.SETTINGS -> SettingsScreen(
                         ui = ui,
                         capabilities = capabilities,

@@ -33,16 +33,27 @@ keepalives, so after sending events the agent sends one early, at most every 10 
 Events sent but not confirmed when the connection drops are sent again, so the manager can
 receive an event twice. The queue holds 20,000 events. When it is full the oldest are dropped
 and the agent log says how many (rule 100271). The **Events** tab in the
-app lists the last 500 events since the app started, whether each was sent yet, and the full
-JSON on tap, with search, a filter per event type and a pause button.
+app keeps the last 30 days, up to 20,000 events, on the phone. It says in plain words what
+happened and whether each event was sent, groups repeats, and shows the full JSON on tap, with
+search, a filter per event type and a pause button. Clearing it does not touch the upload queue.
+
+The **Apps** tab lists installed apps by source, sideloaded first. Each app shows its sensitive
+permissions and saved events, and a profile with its signing certificate, other apps from the
+same signer, and its components. These screens only read; they send nothing to the manager.
 
 ## Screenshots
 
-Design mockups of the app. The real screens follow the phone's light or dark mode.
+Taken on an Android 15 emulator. The app follows the phone's light or dark mode.
 
-![Status, Events and Settings tabs in light mode](docs/images/mockup-light.png)
+| Status | Events | Apps |
+| --- | --- | --- |
+| <img src="docs/images/status.png" alt="Status tab: connection, queue and what needs attention" width="220"> | <img src="docs/images/events.png" alt="Events tab: saved events and whether each was sent" width="220"> | <img src="docs/images/apps.png" alt="Apps tab: installed apps by source" width="220"> |
 
-<img src="docs/images/mockup-dark-status.png" alt="Status tab in dark mode" width="300">
+| App | App profile | Settings |
+| --- | --- | --- |
+| <img src="docs/images/app-detail.png" alt="App screen: installation details and sensitive permissions" width="220"> | <img src="docs/images/app-profile.png" alt="App profile: signing certificate and components" width="220"> | <img src="docs/images/settings.png" alt="Settings tab: manager connection and enrollment" width="220"> |
+
+<img src="docs/images/status-dark.png" alt="Status tab in dark mode" width="220">
 
 ## Layout
 
@@ -95,7 +106,8 @@ that commit. The release includes `wazuh-agent-<versionName>-release.apk` and
    required on phones that kill foreground services anyway. On Android 12, also allow
    **Alarms and reminders** if the Status tab asks, so the agent can restart itself.
    The **Status** tab lists
-   anything still missing under **Needs attention**.
+   anything still missing under **Needs attention**, along with failing posture checks such as
+   USB debugging or an old security patch.
 5. Optionally, tap **Allow** next to **Device admin** to report failed unlock attempts. The
    admin only uses the "watch login" policy: it cannot lock, wipe or change the phone. If it
    is turned off later, the manager gets an alert (rule 100265).

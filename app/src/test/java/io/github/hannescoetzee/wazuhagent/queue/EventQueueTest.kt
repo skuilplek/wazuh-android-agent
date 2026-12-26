@@ -11,7 +11,7 @@ import org.junit.Test
 class EventQueueTest {
     private val dao = FakeDao()
     private val dropped = mutableListOf<Long>()
-    private val queue = EventQueue(dao) { dropped.add(it) }
+    private val queue = EventQueue(dao, appLabel = { "Name of $it" }) { dropped.add(it) }
 
     private fun event(text: String = "x") = JSONObject().put("android", JSONObject().put("type", "test").put("text", text))
 
@@ -84,8 +84,30 @@ class EventQueueTest {
         assertTrue(queue.enqueueBlocking(event(), timeoutMs = 50).isFailure)
     }
 
+    @Test
+    fun keepsAReadableCopyAfterTheEventIsSent() = runBlocking {
+        val lookup = JSONObject().put("type", "network_log").put("kind", "dns").put("package", "com.a").put("hostname", "example.com")
+        queue.enqueue(JSONObject().put("android", lookup))
+        queue.enqueue(event())
+        queue.remove(listOf(1L))
+        assertEquals(listOf(2L), dao.events.map { it.id })
+        val kept = dao.history.first()
+        assertEquals(1L, kept.id)
+        assertEquals("com.a", kept.packageName)
+        assertEquals("Name of com.a looked up example.com", kept.title)
+        assertEquals(listOf(true, false), dao.history.map { it.sent })
+    }
+
+    @Test
+    fun trimsHistoryOnTheFirstEventAndThenEveryFifty() {
+        enqueue(101)
+        assertEquals(3, dao.historyTrims)
+    }
+
     private class FakeDao : EventDao {
         val events = ArrayDeque<QueuedEvent>()
+        val history = mutableListOf<HistoryEntry>()
+        var historyTrims = 0
         val deleteSizes = mutableListOf<Int>()
         var onInsertBlocking: () -> Unit = {}
         private var lastId = 0L
@@ -111,6 +133,13 @@ class EventQueueTest {
             repeat(excess) { events.removeFirst() }
             return excess
         }
+        override suspend fun insertHistory(entry: HistoryEntry) { history.add(entry) }
+        override fun insertHistoryBlocking(entry: HistoryEntry) { history.add(entry) }
+        override suspend fun markSent(ids: List<Long>) {
+            val sent = ids.toSet()
+            history.replaceAll { if (it.id in sent) it.copy(sent = true) else it }
+        }
+        override suspend fun trimHistory(before: Long, keep: Int) { historyTrims++ }
         override suspend fun clear() = events.clear()
     }
 }
