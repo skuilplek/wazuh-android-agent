@@ -1,17 +1,23 @@
 package io.github.hannescoetzee.wazuhagent.deep
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import androidx.core.content.edit
 import io.github.hannescoetzee.wazuhagent.collectors.AgentLog
+import io.github.hannescoetzee.wazuhagent.collectors.Capabilities
 import io.github.hannescoetzee.wazuhagent.collectors.RootShell
+import io.github.hannescoetzee.wazuhagent.collectors.runProcess
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.runInterruptible
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** How the agent reads what Android hides from other apps. */
-enum class DeepMethod(val label: String) { OFF("Off"), ROOT("Root"), SHIZUKU("Shizuku") }
+enum class DeepMethod(val label: String) { OFF("Off"), PERMISSION("Permission"), ROOT("Root"), SHIZUKU("Shizuku") }
 
 /** [problem] is null after a check that worked. */
 data class DeepStatus(val lastCheck: Long? = null, val problem: String? = null)
@@ -64,6 +70,15 @@ object DeepMonitor {
         val user = android.os.Process.myUid() / PER_USER
         val state = when (method(context)) {
             DeepMethod.OFF -> return null
+            DeepMethod.PERMISSION -> if (!permissionGranted(context)) {
+                // Not logged as a warning: this is how it starts, before the command was run.
+                _status.value = _status.value.copy(problem = "The permission is not granted yet.")
+                null
+            } else {
+                runInterruptible(Dispatchers.IO) { runProcess(APP_OPS_COMMAND, APP_OPS_TIMEOUT_MS) }.output
+                    ?.let { parseAppOpsOnly(it, user) }
+                    .also { if (it == null) fail("Android did not give the record of app operations. The agent tries again later.") }
+            }
             DeepMethod.ROOT -> RootShell(context).run(READ_COMMAND) { parseSystemState(it, user) }
                 .also { if (it == null) fail("Root was refused or is not available. The agent tries again later.") }
             DeepMethod.SHIZUKU -> {
@@ -77,11 +92,20 @@ object DeepMonitor {
                 }
             }
         } ?: return null
-        _connections.value = state.sockets.filter { it.remote != null && !isLoopback(it.localIp) }
+        _connections.value = state.sockets.orEmpty().filter { it.remote != null && !isLoopback(it.localIp) }
             .groupBy({ it.uid }, { it.remote!! }).mapValues { it.value.distinct().sorted() }
         _status.value = DeepStatus(System.currentTimeMillis(), null)
         return state
     }
+
+    /** Android wants both for reading app operations. */
+    fun permissionGranted(context: Context): Boolean =
+        context.checkSelfPermission(Manifest.permission.DUMP) == PackageManager.PERMISSION_GRANTED &&
+            Capabilities.usageAccessGranted(context)
+
+    /** For a computer with ADB. The permissions stay until the app is uninstalled or they are revoked. */
+    fun grantCommand(packageName: String): String =
+        "adb shell \"pm grant $packageName android.permission.DUMP && pm grant $packageName android.permission.PACKAGE_USAGE_STATS\""
 
     private fun fail(problem: String) {
         // Once, not every 15 minutes: a warning raises an alert on the manager.
@@ -92,6 +116,7 @@ object DeepMonitor {
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private const val PER_USER = 100_000
+    private const val APP_OPS_TIMEOUT_MS = 20_000L
 }
 
 internal fun isLoopback(ip: String) = ip.startsWith("127.") || ip == "::1" || ip == "0:0:0:0:0:0:0:1"

@@ -75,10 +75,10 @@ internal fun rootBackoffMs(exitCode: Int?, elapsedMs: Long): Long =
     if (exitCode != null && exitCode != 0 && elapsedMs < QUICK_DENIAL_MS) ROOT_DENIAL_BACKOFF_MS else ROOT_RETRY_BACKOFF_MS
 
 /** [exitCode] is null when the command did not start, timed out, or its output was cut off. */
-private data class CommandResult(val exitCode: Int?, val elapsedMs: Long, val output: String?)
+internal data class CommandResult(val exitCode: Int?, val elapsedMs: Long, val output: String?)
 
 /** Reads combined stdout and stderr. [CommandResult.output] is only set on exit code 0. */
-private fun runProcess(argv: List<String>, timeoutMs: Long): CommandResult {
+internal fun runProcess(argv: List<String>, timeoutMs: Long): CommandResult {
     val startedAt = System.nanoTime()
     fun elapsed() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
     val process = try {
@@ -101,7 +101,7 @@ private fun runProcess(argv: List<String>, timeoutMs: Long): CommandResult {
         }
     }
     reader.isDaemon = true
-    reader.name = "root-shell"
+    reader.name = "command-output"
     return try {
         reader.start()
         val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)

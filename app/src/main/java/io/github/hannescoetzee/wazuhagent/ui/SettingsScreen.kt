@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -36,6 +38,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,9 +46,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -66,6 +71,7 @@ import io.github.hannescoetzee.wazuhagent.ui.components.SectionCard
 import io.github.hannescoetzee.wazuhagent.ui.components.relativeTime
 import io.github.hannescoetzee.wazuhagent.ui.components.rememberNow
 import io.github.hannescoetzee.wazuhagent.ui.theme.WazuhThemeColors
+import kotlinx.coroutines.delay
 
 private val DEVICE_OWNER_CAPABILITIES = listOf(
     Capabilities.DEVICE_OWNER,
@@ -160,19 +166,19 @@ private fun DeepCard() {
         method = choice
         when (choice) {
             DeepMethod.OFF -> Unit
-            DeepMethod.ROOT -> PostureWorker.checkDeepNow(context)
+            DeepMethod.PERMISSION, DeepMethod.ROOT -> PostureWorker.checkDeepNow(context)
             DeepMethod.SHIZUKU -> ShizukuReader.requestAccess { PostureWorker.checkDeepNow(context) }
         }
     }
     SectionCard(title = "Deep monitoring") {
         Text(
             "Reports apps that use the microphone, camera, location, clipboard or screen while they are not open, " +
-                "special access, open ports and unusual programs. Android hides this, so it needs root or the Shizuku app. " +
-                "Checked about every 15 minutes.",
+                "and special access. Root and Shizuku also find open ports and unusual programs. Android hides all this, " +
+                "so choose how the agent may read it. Checked about every 15 minutes.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DeepMethod.entries.forEach { FilterChip(selected = method == it, onClick = { choose(it) }, label = { Text(it.label) }) }
         }
         if (method != DeepMethod.OFF) {
@@ -183,9 +189,36 @@ private fun DeepCard() {
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
             )
-            if (problem != null) OutlinedButton(onClick = { choose(method) }) { Text("Try again") }
+            if (method == DeepMethod.PERMISSION && problem != null && !DeepMonitor.permissionGranted(context)) {
+                GrantCommand(context.packageName, onGranted = { choose(DeepMethod.PERMISSION) })
+            } else if (problem != null) {
+                OutlinedButton(onClick = { choose(method) }) { Text("Try again") }
+            }
         }
     }
+}
+
+/** Shown until the command was run. It is run on a computer, so nothing tells this screen; it looks every few seconds. */
+@Composable
+private fun GrantCommand(packageName: String, onGranted: () -> Unit) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val command = DeepMonitor.grantCommand(packageName)
+    LaunchedEffect(Unit) {
+        while (!DeepMonitor.permissionGranted(context)) delay(2_000)
+        onGranted()
+    }
+    Text(
+        "Turn on USB debugging, connect the phone to a computer with ADB, and run this command once. " +
+            "It lets the agent read Android's system reports and which apps are used. It keeps working after a restart, " +
+            "until the agent is uninstalled. Turn USB debugging off again afterwards.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    SelectionContainer {
+        Text(command, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+    }
+    OutlinedButton(onClick = { clipboard.setText(AnnotatedString(command)) }) { Text("Copy command") }
 }
 
 @Composable

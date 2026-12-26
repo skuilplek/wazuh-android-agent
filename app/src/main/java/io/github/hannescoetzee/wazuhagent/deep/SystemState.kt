@@ -7,6 +7,9 @@ import java.time.format.DateTimeFormatter
 private const val SOCKETS = "==wazuh-sockets=="
 private const val PROCESSES = "==wazuh-processes=="
 
+/** The part of [READ_COMMAND] that an app may run itself once it holds the DUMP permission. */
+internal val APP_OPS_COMMAND = listOf("dumpsys", "appops")
+
 /** Reads only. App-ops say which app used what and when, the rest is open sockets and running processes. */
 internal const val READ_COMMAND =
     "dumpsys appops; echo $SOCKETS; cat /proc/net/tcp /proc/net/tcp6; echo $PROCESSES; ps -A -o UID,CMDLINE"
@@ -36,8 +39,9 @@ internal data class SystemState(
     val uses: List<SensorUse>,
     /** Special access that Android hides from other apps, by package, with full permission names. */
     val special: Map<String, Set<String>>,
-    val sockets: List<Socket>,
-    val processes: List<RunningProcess>,
+    /** Null when this method cannot read them, which is not the same as none. */
+    val sockets: List<Socket>?,
+    val processes: List<RunningProcess>?,
 )
 
 /** Null when the output is not that of [READ_COMMAND], for example a root manager's refusal. */
@@ -51,6 +55,13 @@ internal fun parseSystemState(output: String, user: Int, zone: ZoneId = ZoneId.s
         parseSockets(output.substring(sockets, processes)),
         parseProcesses(output.substring(processes)),
     )
+}
+
+/** For the output of [APP_OPS_COMMAND] alone. Null when it is something else, such as a refusal. */
+internal fun parseAppOpsOnly(output: String, user: Int, zone: ZoneId = ZoneId.systemDefault()): SystemState? {
+    if (!output.contains("AppOps Service state")) return null
+    val (uses, special) = parseAppOps(output, user, zone)
+    return SystemState(uses, special, sockets = null, processes = null)
 }
 
 /** App-ops behind access that Android calls special. Only an explicit "allow" counts: the default is no. */

@@ -46,8 +46,9 @@ These are current behavior. A review finding is a change that breaks one, or a f
 
 ## Deep monitoring
 
-- Off until the user picks root or Shizuku in Settings. The manager cannot turn it on. `DeepMonitor.PREFS` holds that choice and is not cleared by a new enrollment.
+- Off until the user picks a method in Settings: a permission granted over ADB, root or Shizuku. The manager cannot turn it on. `DeepMonitor.PREFS` holds that choice and is not cleared by a new enrollment.
 - It runs one fixed command, `READ_COMMAND`, which only reads. `DeepReader` in the Shizuku process takes no command from its caller. A parameter there is a finding.
+- With the permission alone, the app runs only `APP_OPS_COMMAND`, without a shell. Sockets and processes are then null, which means unknown. Do not treat that as none.
 - `RootShell` is the only place that runs `su`, with commands written in this repository, and one backoff for all of them.
 - It sends findings about apps that did not come with the phone, not what it read. Process arguments are dropped while parsing, and connections stay in memory for the app's page.
 - `Heartbeat` reports a gap of 30 minutes or more when the service starts. Stop is recorded first, so it is not blamed on Android.

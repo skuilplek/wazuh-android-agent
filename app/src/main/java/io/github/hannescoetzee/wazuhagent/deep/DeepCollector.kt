@@ -29,8 +29,8 @@ class DeepCollector(private val context: Context) {
 
         reportUses(queue, state.uses.filter { it.packageName in userApps }, userApps, now)
         reportSpecial(queue, state.special.filterKeys { it in userApps }, userApps)
-        reportSockets(queue, state.sockets, userApps)
-        reportProcesses(queue, state.processes)
+        state.sockets?.let { reportSockets(queue, it, userApps) }
+        state.processes?.let { reportProcesses(queue, it) }
     }
 
     private suspend fun reportUses(queue: EventQueue, uses: List<SensorUse>, apps: Map<String, InstalledApp>, now: Long) {

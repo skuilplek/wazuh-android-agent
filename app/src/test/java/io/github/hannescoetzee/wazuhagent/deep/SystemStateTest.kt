@@ -75,4 +75,13 @@ class SystemStateTest {
         assertEquals(listOf(RunningProcess(10150, "sh")), state?.processes)
         assertNull(parseSystemState("Permission denied", 0))
     }
+
+    @Test
+    fun appOpsAloneLeavesSocketsAndProcessesUnknown() {
+        val state = parseAppOpsOnly(appOps, 0)
+        assertEquals(3, state?.uses?.size)
+        assertNull(state?.sockets)
+        assertNull(state?.processes)
+        assertNull(parseAppOpsOnly("Permission Denial: can't dump AppOps", 0))
+    }
 }

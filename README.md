@@ -34,7 +34,7 @@ It reports:
 - **Processes and memory**: RAM and swap every 15 minutes. On a rooted phone, the processes
   using the most memory. Otherwise, with Usage Access, the foreground app, recent apps and
   foreground services on Android 10 and newer. Usage Access does not include memory per app.
-- **Deep monitoring** (off by default, needs root or Shizuku): apps that use the microphone,
+- **Deep monitoring** (off by default, needs a one-time ADB command, root or Shizuku): apps that use the microphone,
   camera, location, clipboard or screen in the background, special access, open ports and unusual
   programs. See [Deep monitoring](#deep-monitoring-optional).
 - **Monitoring gaps**: when the agent was not running for 30 minutes or more, how long, and whether
@@ -272,24 +272,34 @@ servers unchanged, and all other traffic goes out as before without passing thro
 
 ## Deep monitoring (optional)
 
-Android hides from an app what other apps do. With root, or with the
-[Shizuku](https://shizuku.rikka.app/) app, the agent can read it. Turn it on under **Deep
+Android hides from an app what other apps do. With a permission granted once over ADB, with root, or
+with the [Shizuku](https://shizuku.rikka.app/) app, the agent can read it. Turn it on under **Deep
 monitoring** in Settings. It is off until then, and the manager cannot turn it on.
 
+- **Permission**: works without root and keeps working after a restart. The app shows this command to
+  run once on a computer, with USB debugging on. Turn USB debugging off again afterwards.
+
+  ```sh
+  adb shell "pm grant com.wazuh_mobile_client.android android.permission.DUMP && pm grant com.wazuh_mobile_client.android android.permission.PACKAGE_USAGE_STATS"
+  ```
+
+  It covers sensor use and special access, not open ports or unusual programs. The second permission
+  is Usage Access, so it also turns on app activity and upload alerts. Run the command again if the
+  app was uninstalled. Some manufacturers block it.
 - **Root**: the root manager asks once whether to allow it.
 - **Shizuku**: start Shizuku first, then allow the agent in the question it shows. On a phone
   without root, Shizuku has to be started again after every restart of the phone.
 
-About every 15 minutes the agent reads Android's record of app operations (`dumpsys appops`), the
-TCP socket tables and the process list. It changes nothing and sends only what stands out, about
+About every 15 minutes the agent reads Android's record of app operations (`dumpsys appops`) and, with
+root or Shizuku, the TCP socket tables and the process list. It changes nothing and sends only what stands out, about
 apps that did not come with the phone:
 
 | Event | When |
 |-------|------|
 | `sensitive_access` | An app used the microphone, camera, location or clipboard while it was not open, captured the screen, or was refused at 3 checks in a day. Each at most once a day |
 | `permission_change` | An app may now draw over other apps, install apps, read all files, change system settings or see which apps are used, or no longer may |
-| `open_port` | An app started to accept connections from the network |
-| `suspicious_process` | An app runs a shell or network tool, or a program runs from user storage. Only the program's name is sent, not its arguments |
+| `open_port` (root or Shizuku) | An app started to accept connections from the network |
+| `suspicious_process` (root or Shizuku) | An app runs a shell or network tool, or a program runs from user storage. Only the program's name is sent, not its arguments |
 
 What it does not see:
 
