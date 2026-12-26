@@ -12,7 +12,7 @@ These are current behavior. A review finding is a change that breaks one, or a f
 - `BootReceiver` is `exported="false"` and only starts the service when the agent is enabled and a key exists.
 - Stop sets `agentEnabled` false and cancels the restart alarm. `onDestroy` does not clear `agentEnabled` by itself.
 - `CollectorManager.start` / `stop` start and stop the live collectors with the service. The UI starts and stops the service. It does not collect.
-- `PostureWorker` still runs `PostureCollector`, `PackageCollector.reconcile`, `PermissionCollector`, `ProcessCollector` and `UploadCollector` about every 15 minutes while the agent is enabled and enrolled, including when the service is paused. It calls `scheduleRestart`. It does not call `startForegroundService` itself.
+- `PostureWorker` still runs `PostureCollector`, `PackageCollector.reconcile`, `PermissionCollector`, `ProcessCollector`, `UploadCollector` and `DeepCollector` about every 15 minutes while the agent is enabled and enrolled, including when the service is paused. It calls `scheduleRestart`. It does not call `startForegroundService` itself.
 
 ## Enrollment and identity
 
@@ -30,7 +30,7 @@ These are current behavior. A review finding is a change that breaks one, or a f
 - Collectors build events with `Events.build`, so the JSON is `{"android": {"type", "event_time", "app_version", ...}}`.
 - `EventQueue.truncate` is the exception. Over 20,000 characters it replaces the body with `{"android": {"type", "truncated": true, "original_size"}}` and drops `event_time` and `app_version`. Keep that shape.
 - The location string sent to the manager is `android` and must not contain `:`.
-- `manager/rules/android_rules.xml` rule `100200` lists the known types: `posture`, `posture_finding`, `posture_change`, `package`, `package_inventory`, `package_summary`, `network`, `agent_log`, `unlock`, `agent_admin`, `security_log`, `network_log`, `process_snapshot`, `threat_intel`, `response`, `location`, `permission_change`, `app_risk`, `background_upload`. A new type or a renamed field is incomplete until a rule in `100200`–`100299` matches it.
+- `manager/rules/android_rules.xml` rule `100200` lists the known types: `posture`, `posture_finding`, `posture_change`, `package`, `package_inventory`, `package_summary`, `network`, `agent_log`, `unlock`, `agent_admin`, `security_log`, `network_log`, `process_snapshot`, `threat_intel`, `response`, `location`, `permission_change`, `app_risk`, `background_upload`, `sensitive_access`, `open_port`, `suspicious_process`, `monitoring_gap`. A new type or a renamed field is incomplete until a rule in `100200`–`100299` matches it.
 - `#!-execd` runs only `android-suspend`, `android-unsuspend`, `android-hide`, `android-unhide`, `android-clear`, `android-uninstall`, `android-lock`, `android-locate`, and `android-wipe`, and only when the app is Device Owner. Unknown commands are ignored. `android-wipe` runs only when the extra arguments include `confirm-wipe`. The handler does not start a shell. `#!-req` stays unsupported.
 - `DeviceCommands.fromPhone` is the only way a screen changes an app. It allows `PHONE_COMMANDS` on apps that did not come with the phone, never undoes what the manager did, and reports a `response` with `origin` `phone`. The check is in the command, not only in the screen.
 - `AppRisk.id` values are sent to the manager. Do not rename one. `PermissionCollector` reports existing risks on its first run, but a permission only as a change.
@@ -44,8 +44,16 @@ These are current behavior. A review finding is a change that breaks one, or a f
 - `dns/DnsPacket.kt`, `dns/DnsTcp.kt` and `dns/DnsRecorderService.kt` come from Jiumi under Apache 2.0. Keep their headers and `NOTICE`.
 - `UploadCollector` goes by screen time, not by Android's foreground counter, which counts apps with a foreground or accessibility service as in use.
 
+## Deep monitoring
+
+- Off until the user picks root or Shizuku in Settings. The manager cannot turn it on. `DeepMonitor.PREFS` holds that choice and is not cleared by a new enrollment.
+- It runs one fixed command, `READ_COMMAND`, which only reads. `DeepReader` in the Shizuku process takes no command from its caller. A parameter there is a finding.
+- `RootShell` is the only place that runs `su`, with commands written in this repository, and one backoff for all of them.
+- It sends findings about apps that did not come with the phone, not what it read. Process arguments are dropped while parsing, and connections stay in memory for the app's page.
+- `Heartbeat` reports a gap of 30 minutes or more when the service starts. Stop is recorded first, so it is not blamed on Android.
+
 ## What this app is not
 
 Do not recommend Hilt, Clean Architecture layers, Retrofit, OkHttp, Firebase, or a second networking stack. UI changes stay in the existing Compose tabs (`Status`, `Events`, `Apps`, `Permissions`, `Settings`), `MainViewModel`, `AppsViewModel` and `NetworkViewModel`. The bottom bar is full, so a new screen opens from `Status`.
 
-Apart from the buttons for app control, domain recording and organization policy, the app screens only read. `InstalledApps` and `PostureCollector.currentFindings` never enqueue an event.
+Apart from the buttons for app control, domain recording, deep monitoring and organization policy, the app screens only read. `InstalledApps` and `PostureCollector.currentFindings` never enqueue an event.

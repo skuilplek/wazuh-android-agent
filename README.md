@@ -34,6 +34,11 @@ It reports:
 - **Processes and memory**: RAM and swap every 15 minutes. On a rooted phone, the processes
   using the most memory. Otherwise, with Usage Access, the foreground app, recent apps and
   foreground services on Android 10 and newer. Usage Access does not include memory per app.
+- **Deep monitoring** (off by default, needs root or Shizuku): apps that use the microphone,
+  camera, location, clipboard or screen in the background, special access, open ports and unusual
+  programs. See [Deep monitoring](#deep-monitoring-optional).
+- **Monitoring gaps**: when the agent was not running for 30 minutes or more, how long, and whether
+  the phone was off, Android ended the app or someone stopped it.
 - **Agent log**: the app's own errors and crashes.
 
 Events are queued in a local database until the manager confirms them. The manager only acks
@@ -49,7 +54,7 @@ The **Apps** tab lists installed apps by source, sideloaded first. Each app show
 permissions and saved events, and a profile with its signing certificate, other apps from the
 same signer, and its components. The **Permissions** tab lists which apps hold the location,
 camera, messages, accessibility and other access. Android does not show other apps' "draw over
-apps" or "install unknown apps" setting, so those are not listed. **Network**, opened from the
+apps" or "install unknown apps" setting. With deep monitoring on, an app's own page lists them. **Network**, opened from the
 Status tab, shows what each app sent and received and, if you record them, the domains it looked
 up. These screens only read; they send nothing to the manager.
 
@@ -264,6 +269,37 @@ servers unchanged, and all other traffic goes out as before without passing thro
 - Lookups are missed when Private DNS is set to a named provider, and from apps that do their own
   encrypted DNS, as some browsers do.
 - Device Owner phones do not need this. Their network log already has the domains.
+
+## Deep monitoring (optional)
+
+Android hides from an app what other apps do. With root, or with the
+[Shizuku](https://shizuku.rikka.app/) app, the agent can read it. Turn it on under **Deep
+monitoring** in Settings. It is off until then, and the manager cannot turn it on.
+
+- **Root**: the root manager asks once whether to allow it.
+- **Shizuku**: start Shizuku first, then allow the agent in the question it shows. On a phone
+  without root, Shizuku has to be started again after every restart of the phone.
+
+About every 15 minutes the agent reads Android's record of app operations (`dumpsys appops`), the
+TCP socket tables and the process list. It changes nothing and sends only what stands out, about
+apps that did not come with the phone:
+
+| Event | When |
+|-------|------|
+| `sensitive_access` | An app used the microphone, camera, location or clipboard while it was not open, captured the screen, or was refused at 3 checks in a day. Each at most once a day |
+| `permission_change` | An app may now draw over other apps, install apps, read all files, change system settings or see which apps are used, or no longer may |
+| `open_port` | An app started to accept connections from the network |
+| `suspicious_process` | An app runs a shell or network tool, or a program runs from user storage. Only the program's name is sent, not its arguments |
+
+What it does not see:
+
+- Android keeps only the latest use of each kind, and very short processes and connections come and
+  go between two checks. This finds patterns, not every use.
+- An app with system rights, or root of its own, can hide from it.
+- Older Android versions write the record of app operations in another form. There, the other checks
+  still work. Sensor use was tested on Android 15.
+
+An app's page also shows its connections at the last check. Those stay on the phone.
 
 ## Limitations
 

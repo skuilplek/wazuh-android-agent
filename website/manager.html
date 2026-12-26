@@ -175,6 +175,12 @@ chown wazuh:wazuh /var/ossec/etc/rules/android_rules_lists.xml
                 <tr class="warn"><td class="num">100203</td><td class="num">9</td><td>The same, for an app from outside an app store</td></tr>
                 <tr class="warn"><td class="num">100204</td><td class="num">8</td><td>App with a risky combination of access</td></tr>
                 <tr class="loud"><td class="num">100205</td><td class="num">12</td><td>App with a high-risk combination, such as sideloaded with accessibility</td></tr>
+                <tr><td class="num">100206</td><td class="num">5</td><td>App used the location or clipboard in the background, or was refused a sensor repeatedly (deep monitoring)</td></tr>
+                <tr class="warn"><td class="num">100207</td><td class="num">8</td><td>App used the microphone or camera in the background, or captured the screen (deep monitoring)</td></tr>
+                <tr class="loud"><td class="num">100208</td><td class="num">12</td><td>The same by a sideloaded app</td></tr>
+                <tr><td class="num">100229</td><td class="num">6</td><td>App accepts connections from the network (deep monitoring)</td></tr>
+                <tr class="warn"><td class="num">100269</td><td class="num">8</td><td>Unusual program running (deep monitoring)</td></tr>
+                <tr class="loud"><td class="num">100278</td><td class="num">12</td><td>Program from user storage runs with system rights (deep monitoring)</td></tr>
                 <tr><td class="num">100210</td><td class="num">3</td><td>Posture report (every change, at least every 6 hours)</td></tr>
                 <tr class="loud"><td class="num">100212</td><td class="num">10</td><td>No screen lock</td></tr>
                 <tr class="loud"><td class="num">100213</td><td class="num">10</td><td>Storage encryption inactive or unsupported</td></tr>
@@ -224,6 +230,9 @@ chown wazuh:wazuh /var/ossec/etc/rules/android_rules_lists.xml
                 <tr><td class="num">100264</td><td class="num">3</td><td>Agent device admin turned on</td></tr>
                 <tr class="loud"><td class="num">100265</td><td class="num">10</td><td>Agent device admin turned off</td></tr>
                 <tr class="warn"><td class="num">100270–100272</td><td class="num">3–7</td><td>Agent log, warnings and errors, crashes</td></tr>
+                <tr><td class="num">100277</td><td class="num">6</td><td>Someone changed an app in the agent on the phone, or was refused</td></tr>
+                <tr><td class="num">100295</td><td class="num">3</td><td>The agent was not running for 30 minutes or more</td></tr>
+                <tr class="warn"><td class="num">100296</td><td class="num">8</td><td>The same, because someone stopped it</td></tr>
                 <tr class="loud"><td class="num">100290</td><td class="num">12</td><td>Blocked app installed or updated (lists file)</td></tr>
                 <tr class="loud"><td class="num">100291</td><td class="num">10</td><td>DNS lookup of a suspicious domain (lists file)</td></tr>
                 <tr class="loud"><td class="num">100292</td><td class="num">12</td><td>Blocked app present in inventory (lists file)</td></tr>

@@ -1,5 +1,6 @@
 package io.github.hannescoetzee.wazuhagent.queue
 
+import io.github.hannescoetzee.wazuhagent.deep.Sensor
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -17,6 +18,10 @@ fun eventTypeLabel(type: String): String = when (type) {
     "permission_change" -> "Permission changes"
     "app_risk" -> "Risky apps"
     "background_upload" -> "Background uploads"
+    "sensitive_access" -> "Sensitive access"
+    "open_port" -> "Open ports"
+    "suspicious_process" -> "Suspicious programs"
+    "monitoring_gap" -> "Monitoring gaps"
     "network" -> "Network"
     "network_log" -> "App connections"
     "security_log" -> "Security log"
@@ -28,6 +33,12 @@ fun eventTypeLabel(type: String): String = when (type) {
     "location" -> "Location"
     "" -> "Unknown"
     else -> readable(type)
+}
+
+private fun formatMinutes(minutes: Long): String = when {
+    minutes < 120 -> "$minutes minutes"
+    minutes < 48 * 60 -> "${minutes / 60} hours"
+    else -> "${minutes / (24 * 60)} days"
 }
 
 /** Title of a posture check, shared by the event list and the Status screen. */
@@ -107,6 +118,38 @@ fun describeEvent(type: String, body: JSONObject, appLabel: (String) -> String? 
         "background_upload" -> EventText(
             "$app sent a lot in the background",
             "${body.optLong("uploaded_mb")} MB in 24 hours while not on screen, usually ${body.optLong("average_mb")} MB a day",
+        )
+        "sensitive_access" -> {
+            val sensor = Sensor.entries.find { it.id == text("access") }?.label ?: text("access")
+            when {
+                text("result") == "refused" -> EventText("$app keeps trying to use $sensor", "Refused at least ${body.optInt("times")} times in a day")
+                text("app_state") == "on_screen" -> EventText("$app used $sensor", "While it was open")
+                else -> EventText("$app used $sensor in the background", if (text("app_state") == "service") "Through a running service" else "")
+            }
+        }
+        "open_port" -> EventText("$app accepts connections", "Port ${body.optInt("port")} is open to the network")
+        "suspicious_process" -> EventText(
+            "Unusual program running",
+            joined(
+                text("command"),
+                when (text("reason")) {
+                    "system_rights_from_data" -> "With system rights, from user storage"
+                    "program_from_data" -> "Not part of an app or of Android"
+                    else -> "Started by ${if (text("package").isEmpty()) "an app" else app}"
+                },
+            ),
+        )
+        "monitoring_gap" -> EventText(
+            "The agent was not running for ${formatMinutes(body.optLong("minutes"))}",
+            when (text("reason")) {
+                "phone_off" -> "The phone was off"
+                "stopped_in_app" -> "Someone pressed Stop in the app"
+                "force_stopped" -> "Someone force-stopped the app"
+                "low_memory" -> "Android ended it to free memory"
+                "crashed" -> "The app crashed"
+                "ended_by_android" -> "Android ended it"
+                else -> "The reason is not known"
+            },
         )
         "network" -> network(body, ::text)
         "network_log" -> EventText(

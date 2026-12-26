@@ -100,6 +100,8 @@ class NetworkViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun uidOf(packageName: String): Int? = reader.uidOf(packageName)
+
     fun hosts(packageName: String): Flow<List<HostCount>> = lookups.observe(packageName, MAX_HOSTS)
 
     private suspend fun <T> read(block: () -> T?): T? = withContext(Dispatchers.IO) {

@@ -5,18 +5,13 @@ import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.util.Log
-import androidx.core.content.edit
 import io.github.hannescoetzee.wazuhagent.queue.EventQueue
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
-import java.io.IOException
-import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -26,7 +21,6 @@ import kotlin.coroutines.cancellation.CancellationException
  * available without root.
  */
 class ProcessCollector(private val context: Context) {
-    private val prefs = context.getSharedPreferences("process_state", Context.MODE_PRIVATE)
 
     suspend fun collectAndReport(queue: EventQueue) = lock.withLock {
         val event = withContext(Dispatchers.IO) { snapshot() }
@@ -83,43 +77,8 @@ class ProcessCollector(private val context: Context) {
         )
     }
 
-    /**
-     * Runs `ps` only when a root indicator and an `su` binary are present, and not during
-     * the backoff after a failure. See [rootBackoffMs] for how long each failure waits.
-     */
-    private suspend fun tryRoot(): PsSnapshot? {
-        if (RootCheck.indicators(context).isEmpty() || rootBackoffActive()) return null
-        val su = RootCheck.suBinary() ?: return null
-        val result = runProcess(listOf(su, "-c", "ps -A -o RSS,NAME"), SU_TIMEOUT_MS)
-        val parsed = result.output?.let { parsePs(it) }?.takeIf { it.processCount > 0 }
-        if (parsed != null) {
-            clearRootFailure()
-            return parsed
-        }
-        if (currentCoroutineContext().isActive) recordRootFailure(rootBackoffMs(result.exitCode, result.elapsedMs))
-        return null
-    }
-
-    private fun rootBackoffActive(): Boolean {
-        val failedAt = prefs.getLong(KEY_ROOT_FAILED_AT, 0L)
-        if (failedAt == 0L) return false
-        val backoff = prefs.getLong(KEY_ROOT_BACKOFF_MS, ROOT_DENIAL_BACKOFF_MS)
-        return System.currentTimeMillis() - failedAt < backoff
-    }
-
-    private fun recordRootFailure(backoffMs: Long) {
-        prefs.edit {
-            putLong(KEY_ROOT_FAILED_AT, System.currentTimeMillis())
-            putLong(KEY_ROOT_BACKOFF_MS, backoffMs)
-        }
-    }
-
-    private fun clearRootFailure() {
-        prefs.edit {
-            remove(KEY_ROOT_FAILED_AT)
-            remove(KEY_ROOT_BACKOFF_MS)
-        }
-    }
+    private suspend fun tryRoot(): PsSnapshot? =
+        RootShell(context).run("ps -A -o RSS,NAME") { output -> parsePs(output).takeIf { it.processCount > 0 } }
 
     /**
      * Events are read further back than the reported window so an app or foreground service
@@ -183,36 +142,16 @@ class ProcessCollector(private val context: Context) {
 
     private companion object {
         const val TAG = "WazuhAgent"
-        const val KEY_ROOT_FAILED_AT = "root_failed_at"
-        const val KEY_ROOT_BACKOFF_MS = "root_backoff_ms"
         const val WINDOW_MINUTES = 15
         const val WINDOW_MS = WINDOW_MINUTES * 60 * 1000L
         /** Covers the daily foreground-service continuation event as well as recent app switches. */
         const val USAGE_LOOKBACK_MS = 26 * 60 * 60 * 1000L
-        /** Magisk's grant dialog counts down from 10 seconds. Leave room to answer it. */
-        const val SU_TIMEOUT_MS = 20_000L
 
         val lock = Mutex()
     }
 }
 
 internal const val PROCESS_LIST_LIMIT = 25
-
-internal const val ROOT_DENIAL_BACKOFF_MS = 24 * 60 * 60 * 1000L
-
-internal const val ROOT_RETRY_BACKOFF_MS = 60 * 60 * 1000L
-
-/** Faster than a person can answer a prompt, so the root manager answered from a saved rule. */
-internal const val QUICK_DENIAL_MS = 2_000L
-
-/**
- * A quick non-zero exit is a saved denial: retrying shows no prompt, so a day is enough.
- * A slow one means a prompt was shown and then denied or left to expire, which cannot be
- * told apart, so it is tried again after an hour. If the user saved a denial, the next try
- * exits quickly and falls into the day-long wait. A timeout is also retried after an hour.
- */
-internal fun rootBackoffMs(exitCode: Int?, elapsedMs: Long): Long =
-    if (exitCode != null && exitCode != 0 && elapsedMs < QUICK_DENIAL_MS) ROOT_DENIAL_BACKOFF_MS else ROOT_RETRY_BACKOFF_MS
 
 internal data class PsSnapshot(val processCount: Int, val rssKbByName: Map<String, Long>)
 
@@ -411,63 +350,3 @@ private const val DEVICE_STARTUP = 27
 
 private fun overlaps(start: Long, end: Long, windowStart: Long, windowEnd: Long): Boolean =
     minOf(end, windowEnd) > maxOf(start, windowStart)
-
-/** [exitCode] is null when the command did not start, timed out, or its output was cut off. */
-private data class CommandResult(val exitCode: Int?, val elapsedMs: Long, val output: String?)
-
-/** Reads combined stdout and stderr. [CommandResult.output] is only set on exit code 0. */
-private fun runProcess(argv: List<String>, timeoutMs: Long): CommandResult {
-    val startedAt = System.nanoTime()
-    fun elapsed() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
-    val process = try {
-        ProcessBuilder(argv).redirectErrorStream(true).start()
-    } catch (_: IOException) {
-        return CommandResult(exitCode = null, elapsedMs = elapsed(), output = null)
-    }
-    val output = StringBuilder()
-    val reader = Thread {
-        try {
-            process.inputStream.bufferedReader().use { source ->
-                val buf = CharArray(4096)
-                while (output.length < MAX_COMMAND_OUTPUT) {
-                    val n = source.read(buf)
-                    if (n < 0) break
-                    output.append(buf, 0, minOf(n, MAX_COMMAND_OUTPUT - output.length))
-                }
-            }
-        } catch (_: IOException) {
-        }
-    }
-    reader.isDaemon = true
-    reader.name = "process-collector-ps"
-    return try {
-        reader.start()
-        val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
-        val waited = elapsed()
-        if (!finished) process.destroyForcibly()
-        joinReader(reader)
-        when {
-            !finished || reader.isAlive -> CommandResult(exitCode = null, elapsedMs = waited, output = null)
-            else -> {
-                val code = process.exitValue()
-                CommandResult(code, waited, if (code == 0) output.toString().ifBlank { null } else null)
-            }
-        }
-    } catch (_: InterruptedException) {
-        Thread.currentThread().interrupt()
-        CommandResult(exitCode = null, elapsedMs = elapsed(), output = null)
-    } finally {
-        if (process.isAlive) process.destroyForcibly()
-        joinReader(reader)
-    }
-}
-
-private fun joinReader(reader: Thread) {
-    try {
-        reader.join(1_000)
-    } catch (_: InterruptedException) {
-        Thread.currentThread().interrupt()
-    }
-}
-
-private const val MAX_COMMAND_OUTPUT = 256_000

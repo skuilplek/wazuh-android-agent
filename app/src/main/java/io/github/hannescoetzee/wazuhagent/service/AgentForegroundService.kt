@@ -20,6 +20,7 @@ import io.github.hannescoetzee.wazuhagent.admin.DeviceCommands
 import io.github.hannescoetzee.wazuhagent.app
 import io.github.hannescoetzee.wazuhagent.collectors.AgentLog
 import io.github.hannescoetzee.wazuhagent.collectors.CollectorManager
+import io.github.hannescoetzee.wazuhagent.collectors.Heartbeat
 import io.github.hannescoetzee.wazuhagent.protocol.AgentConnection
 import io.github.hannescoetzee.wazuhagent.protocol.AgentIdentity
 import io.github.hannescoetzee.wazuhagent.protocol.DeliveryTracker
@@ -79,6 +80,7 @@ class AgentForegroundService : Service() {
         if (intent?.action == ACTION_STOP) {
             wantsToStop = true
             app.store.agentEnabled = false
+            Heartbeat(this).markStopped()
             cancelRestart(this)
             stopSelf()
             return START_NOT_STICKY
@@ -395,6 +397,7 @@ class AgentForegroundService : Service() {
         fun stop(context: Context) {
             wantsToStop = true
             context.app.store.agentEnabled = false
+            Heartbeat(context).markStopped()
             cancelRestart(context)
             context.stopService(Intent(context, AgentForegroundService::class.java))
         }

@@ -13,7 +13,7 @@
   <!-- Base: any event from the Android agent -->
   <rule id="100200" level="0">
     <decoded_as>json</decoded_as>
-    <field name="android.type" type="pcre2">^(posture|posture_finding|posture_change|package|package_inventory|package_summary|network|agent_log|unlock|agent_admin|security_log|network_log|process_snapshot|threat_intel|response|location|permission_change|app_risk|background_upload)$</field>
+    <field name="android.type" type="pcre2">^(posture|posture_finding|posture_change|package|package_inventory|package_summary|network|agent_log|unlock|agent_admin|security_log|network_log|process_snapshot|threat_intel|response|location|permission_change|app_risk|background_upload|sensitive_access|open_port|suspicious_process|monitoring_gap)$</field>
     <description>Android agent event</description>
   </rule>
 
@@ -225,6 +225,67 @@
     <field name="android.severity">^high$</field>
     <description>High-risk Android app $(android.label) ($(android.package)): $(android.detail)</description>
     <group>android_permission,android_risk,android_stalkerware,</group>
+  </rule>
+
+  <!-- ===================== Deep monitoring (opt-in, root or Shizuku) ===================== -->
+
+  <rule id="100206" level="5">
+    <if_sid>100200</if_sid>
+    <field name="android.type">^sensitive_access$</field>
+    <description>Android app $(android.label) ($(android.package)): $(android.access) $(android.result), state $(android.app_state)</description>
+    <group>android_deep,android_sensitive_access,</group>
+  </rule>
+
+  <rule id="100207" level="8">
+    <if_sid>100206</if_sid>
+    <field name="android.result">^used$</field>
+    <field name="android.access" type="pcre2">^(microphone|camera|screen)$</field>
+    <description>Android app $(android.label) ($(android.package)) used the $(android.access), state $(android.app_state)</description>
+    <group>android_deep,android_sensitive_access,</group>
+  </rule>
+
+  <rule id="100208" level="12">
+    <if_sid>100207</if_sid>
+    <field name="android.sideloaded">^true$</field>
+    <description>Android app from outside an app store used the $(android.access): $(android.label) ($(android.package)), state $(android.app_state)</description>
+    <group>android_deep,android_sensitive_access,android_stalkerware,</group>
+  </rule>
+
+  <rule id="100229" level="6">
+    <if_sid>100200</if_sid>
+    <field name="android.type">^open_port$</field>
+    <description>Android app $(android.label) ($(android.package)) accepts network connections on port $(android.port)</description>
+    <group>android_deep,android_network,</group>
+  </rule>
+
+  <rule id="100269" level="8">
+    <if_sid>100200</if_sid>
+    <field name="android.type">^suspicious_process$</field>
+    <description>Unusual program on Android: $(android.command) ($(android.reason)) $(android.package)</description>
+    <group>android_deep,android_process,</group>
+  </rule>
+
+  <rule id="100278" level="12">
+    <if_sid>100269</if_sid>
+    <field name="android.reason">^system_rights_from_data$</field>
+    <description>Android program from user storage runs with system rights: $(android.command)</description>
+    <group>android_deep,android_process,</group>
+  </rule>
+
+  <!-- ===================== Monitoring gaps ===================== -->
+
+  <rule id="100295" level="3">
+    <if_sid>100200</if_sid>
+    <field name="android.type">^monitoring_gap$</field>
+    <description>Android agent was not running for $(android.minutes) minutes: $(android.reason)</description>
+    <group>android_agent,android_gap,</group>
+  </rule>
+
+  <rule id="100296" level="8">
+    <if_sid>100295</if_sid>
+    <field name="android.reason" type="pcre2">^(stopped_in_app|force_stopped)$</field>
+    <description>Android agent was stopped by someone for $(android.minutes) minutes: $(android.reason)</description>
+    <group>android_agent,android_gap,</group>
   </rule>
 
   <!-- ===================== Security log (Device Owner only) ===================== -->

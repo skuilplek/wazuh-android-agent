@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.hannescoetzee.wazuhagent.deep.DeepMonitor
 import io.github.hannescoetzee.wazuhagent.dns.DnsRecording
 import io.github.hannescoetzee.wazuhagent.traffic.AppTraffic
 import io.github.hannescoetzee.wazuhagent.ui.components.AppIcon
@@ -241,8 +242,11 @@ fun AppNetworkCard(packageName: String, viewModel: NetworkViewModel) {
     var showAll by rememberSaveable(packageName) { mutableStateOf(false) }
     val now = remember(hosts) { System.currentTimeMillis() }
 
+    val allConnections by DeepMonitor.connections.collectAsStateWithLifecycle()
+    val connections = remember(packageName, allConnections) { viewModel.uidOf(packageName)?.let(allConnections::get).orEmpty() }
+
     val used = traffic
-    if (used == null && hosts.isEmpty()) return
+    if (used == null && hosts.isEmpty() && connections.isEmpty()) return
     SectionCard("Network") {
         if (used != null) {
             fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
@@ -250,6 +254,10 @@ fun AppNetworkCard(packageName: String, viewModel: NetworkViewModel) {
             FactRow("While not on screen", size(used.dayOffScreen))
             FactRow("Sent in 7 days", size(used.week.sent))
             FactRow("Received in 7 days", size(used.week.received))
+        }
+        if (connections.isNotEmpty()) {
+            Text("Connected at the last deep check", style = MaterialTheme.typography.titleSmall)
+            connections.take(MAX_CONNECTIONS).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
         }
         if (hosts.isNotEmpty()) {
             Text("Domains looked up", style = MaterialTheme.typography.titleSmall)
@@ -271,3 +279,4 @@ fun AppNetworkCard(packageName: String, viewModel: NetworkViewModel) {
 }
 
 private const val SHORT_LIST = 5
+private const val MAX_CONNECTIONS = 20

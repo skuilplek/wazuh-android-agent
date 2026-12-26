@@ -11,3 +11,7 @@ This product includes software developed by ybblab:
   Used in app/src/main/java/io/github/hannescoetzee/wazuhagent/dns/:
   - DnsPacket.kt and DnsTcp.kt, with only the package name changed
   - DnsRecorderService.kt, adapted from DomainVpnService.kt
+
+It uses the Shizuku API (https://github.com/RikkaApps/Shizuku-API)
+  Copyright (c) 2021 RikkaW
+  Licensed under the MIT License

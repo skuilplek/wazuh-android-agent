@@ -9,6 +9,7 @@ import android.content.pm.ComponentInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.provider.Settings
+import io.github.hannescoetzee.wazuhagent.deep.DeepMonitor
 import java.io.File
 
 enum class AppSource(val label: String) {
@@ -33,8 +34,12 @@ data class InstalledApp(
     val access: Set<SpecialAccess>,
     /** Dangerous permissions the app holds now, with their full names. */
     val permissions: Set<String> = emptySet(),
+    /** Special access that only deep monitoring can see, with full permission names. */
+    val special: Set<String> = emptySet(),
+    /** The agent needs its access to work, so it is never listed as a risk to itself. */
+    val isAgent: Boolean = false,
 ) {
-    val risks: List<AppRisk> get() = appRisks(source, access, permissions)
+    val risks: List<AppRisk> get() = if (isAgent) emptyList() else appRisks(source, access, permissions, special)
 }
 
 data class GrantedPermission(val name: String, val label: String)
@@ -93,14 +98,15 @@ class InstalledApps(private val context: Context) {
 
     fun list(): List<InstalledApp> {
         val access = specialAccess()
-        return reader.installedPackages().map { app(it, access) }.sortedBy { it.label.lowercase() }
+        val special = DeepMonitor.special(context).orEmpty()
+        return reader.installedPackages().map { app(it, access, special) }.sortedBy { it.label.lowercase() }
     }
 
     /** Null when the app is not installed. */
     fun details(packageName: String): AppDetails? {
         val info = reader.packageInfo(packageName) ?: return null
         return AppDetails(
-            app = app(info, specialAccess()),
+            app = app(info, specialAccess(), DeepMonitor.special(context).orEmpty()),
             version = info.versionName.orEmpty(),
             installedFrom = installedFrom(info),
             installedAt = info.firstInstallTime,
@@ -145,7 +151,7 @@ class InstalledApps(private val context: Context) {
         )
     }
 
-    private fun app(info: PackageInfo, access: Map<String, Set<SpecialAccess>>) = InstalledApp(
+    private fun app(info: PackageInfo, access: Map<String, Set<SpecialAccess>>, special: Map<String, Set<String>>) = InstalledApp(
         packageName = info.packageName,
         label = reader.label(info),
         source = appSource(reader.isSystem(info), reader.installerOf(info.packageName)),
@@ -153,6 +159,8 @@ class InstalledApps(private val context: Context) {
         debuggable = (info.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_DEBUGGABLE != 0,
         access = access[info.packageName].orEmpty(),
         permissions = reader.grantedDangerousPermissions(info).toSet(),
+        special = special[info.packageName].orEmpty(),
+        isAgent = info.packageName == context.packageName,
     )
 
     private fun installedFrom(info: PackageInfo): String {

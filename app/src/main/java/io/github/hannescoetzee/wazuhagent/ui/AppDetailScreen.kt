@@ -130,7 +130,13 @@ private fun Installed(details: AppDetails, onOpenProfile: () -> Unit) {
         FactRow("Updated", formatDate(details.updatedAt))
     }
     SectionCard("Sensitive permissions") {
-        if (details.permissions.isEmpty()) {
+        app.special.sorted().forEach { name ->
+            Column {
+                Text(specialAccessLabel(name), style = MaterialTheme.typography.bodyMedium)
+                Text(name.substringAfterLast('.'), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (details.permissions.isEmpty() && app.special.isEmpty()) {
             Text("None granted", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         details.permissions.forEach { permission ->
@@ -139,7 +145,7 @@ private fun Installed(details: AppDetails, onOpenProfile: () -> Unit) {
                 Text(permission.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (details.asksToInstallApps) {
+        if (details.asksToInstallApps && app.special.isEmpty()) {
             Text(
                 "This app can also ask to install other apps. Android does not show whether that is allowed.",
                 style = MaterialTheme.typography.bodySmall,
@@ -186,6 +192,15 @@ private fun AppEvents(events: List<HistoryEvent>, onOpenEvents: () -> Unit) {
             }
         }
     }
+}
+
+private fun specialAccessLabel(permission: String): String = when (permission.substringAfterLast('.')) {
+    "SYSTEM_ALERT_WINDOW" -> "Draw over other apps"
+    "REQUEST_INSTALL_PACKAGES" -> "Install other apps"
+    "MANAGE_EXTERNAL_STORAGE" -> "All files on the phone"
+    "WRITE_SETTINGS" -> "Change system settings"
+    "PACKAGE_USAGE_STATS" -> "See which apps are used"
+    else -> permission
 }
 
 /** A name on the left and its value on the right. */

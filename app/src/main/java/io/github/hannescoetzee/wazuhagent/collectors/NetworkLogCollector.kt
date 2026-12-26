@@ -14,10 +14,6 @@ import io.github.hannescoetzee.wazuhagent.dns.dayOf
 import io.github.hannescoetzee.wazuhagent.queue.EventQueue
 import io.github.hannescoetzee.wazuhagent.queue.Lookup
 import org.json.JSONObject
-import java.time.Instant
-import java.time.OffsetDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /**
  * Device Owner only. DNS lookups and TCP connects per app, from the batch Android announces
@@ -64,9 +60,6 @@ internal fun networkLogEvent(g: NetworkLogGroup): JSONObject = Events.build("net
         put("port", g.port)
     }
     put("count", g.count)
-    put("first_seen", iso(g.firstMillis))
-    put("last_seen", iso(g.lastMillis))
+    put("first_seen", Events.iso(g.firstMillis))
+    put("last_seen", Events.iso(g.lastMillis))
 }
-
-private fun iso(millis: Long): String =
-    OffsetDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneId.systemDefault()).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)

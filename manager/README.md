@@ -203,6 +203,9 @@ The failed-unlock scenario needs a PIN lock and the agent's device admin turned 
 | 100203 | 9 | The same, for an app from outside an app store |
 | 100204 | 8 | App with a risky combination of access |
 | 100205 | 12 | App with a high-risk combination, such as sideloaded with accessibility |
+| 100206 | 5 | App used the location or clipboard in the background, or was refused a sensor repeatedly (deep monitoring) |
+| 100207 | 8 | App used the microphone or camera in the background, or captured the screen (deep monitoring) |
+| 100208 | 12 | The same by a sideloaded app |
 | 100210 | 3 | Posture report (every change, at least every 6 hours) |
 | 100212 | 10 | No screen lock |
 | 100213 | 10 | Storage encryption inactive or unsupported |
@@ -216,6 +219,7 @@ The failed-unlock scenario needs a PIN lock and the agent's device admin turned 
 | 100222 | 9 | Accessibility services changed |
 | 100223 | 9 | Device admin apps changed |
 | 100224 | 7 | Apps able to install other apps changed |
+| 100229 | 6 | App accepts connections from the network (deep monitoring) |
 | 100230 | 3 | App installed, updated or removed |
 | 100231 | 8 | App installed or updated from outside an app store |
 | 100232 | 9 | App installed over ADB |
@@ -239,6 +243,8 @@ The failed-unlock scenario needs a PIN lock and the agent's device admin turned 
 | 100266 | 5 | Backup service toggled |
 | 100267 | 6 | Keystore key imported |
 | 100268 | 5 | APK hash from the security log is new or changed |
+| 100269 | 8 | Unusual program running (deep monitoring) |
+| 100278 | 12 | Program from user storage runs with system rights (deep monitoring) |
 | 100250 | 3 | Network change |
 | 100254 | 3 | Network change, including the Wi-Fi name |
 | 100251 | 8 | Open or WEP Wi-Fi |
@@ -273,6 +279,8 @@ The failed-unlock scenario needs a PIN lock and the agent's device admin turned 
 | 100292 | 12 | Blocked app present in inventory (lists file) |
 | 100293 | 12 | Blocked signer installed or updated (lists file) |
 | 100294 | 12 | Blocked signer present in inventory (lists file) |
+| 100295 | 3 | The agent was not running for 30 minutes or more |
+| 100296 | 8 | The same, because someone stopped it |
 
 If DNS and connection alerts are too many, lower 100256 and 100257 to level 0. Rule 100291
 still works, because it only needs the rules to match, not to raise an alert.
@@ -295,6 +303,8 @@ In **Discover** on `wazuh-alerts-*`, these queries cover the common questions:
 | Sideloaded apps | `rule.groups: android_sideload` |
 | Phones without the agent's device admin | `data.android.type: posture and data.android.capabilities.device_admin.available: false` |
 | CA certificates installed | `rule.id: 100244` |
+| Microphone, camera, location, clipboard or screen use | `rule.groups: android_sensitive_access` |
+| Times the agent was not running | `rule.groups: android_gap` |
 | Unusual uploads | `rule.groups: android_upload` |
 | DNS lookups by one app | `rule.id: 100256 and data.android.package: "com.example.app"` |
 | Disconnected phones | `rule.id: 504` |

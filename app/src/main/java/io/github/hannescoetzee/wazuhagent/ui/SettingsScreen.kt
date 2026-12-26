@@ -25,6 +25,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -37,10 +38,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -49,12 +52,19 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hannescoetzee.wazuhagent.DeviceInfo
 import io.github.hannescoetzee.wazuhagent.collectors.Capabilities
 import io.github.hannescoetzee.wazuhagent.collectors.Capability
+import io.github.hannescoetzee.wazuhagent.collectors.PostureWorker
+import io.github.hannescoetzee.wazuhagent.deep.DeepMethod
+import io.github.hannescoetzee.wazuhagent.deep.DeepMonitor
+import io.github.hannescoetzee.wazuhagent.deep.ShizukuReader
 import io.github.hannescoetzee.wazuhagent.export.LogExport
 import io.github.hannescoetzee.wazuhagent.ui.components.ScreenHeader
 import io.github.hannescoetzee.wazuhagent.ui.components.SectionCard
+import io.github.hannescoetzee.wazuhagent.ui.components.relativeTime
+import io.github.hannescoetzee.wazuhagent.ui.components.rememberNow
 import io.github.hannescoetzee.wazuhagent.ui.theme.WazuhThemeColors
 
 private val DEVICE_OWNER_CAPABILITIES = listOf(
@@ -124,6 +134,8 @@ fun SettingsScreen(
                 }
             }
 
+            DeepCard()
+
             ExportCard(onExport)
 
             Text(
@@ -133,6 +145,45 @@ fun SettingsScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun DeepCard() {
+    val context = LocalContext.current
+    val status by DeepMonitor.status.collectAsStateWithLifecycle()
+    var method by remember { mutableStateOf(DeepMonitor.method(context)) }
+    val now by rememberNow(5_000)
+    val choose = { choice: DeepMethod ->
+        DeepMonitor.setMethod(context, choice)
+        method = choice
+        when (choice) {
+            DeepMethod.OFF -> Unit
+            DeepMethod.ROOT -> PostureWorker.checkDeepNow(context)
+            DeepMethod.SHIZUKU -> ShizukuReader.requestAccess { PostureWorker.checkDeepNow(context) }
+        }
+    }
+    SectionCard(title = "Deep monitoring") {
+        Text(
+            "Reports apps that use the microphone, camera, location, clipboard or screen while they are not open, " +
+                "special access, open ports and unusual programs. Android hides this, so it needs root or the Shizuku app. " +
+                "Checked about every 15 minutes.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DeepMethod.entries.forEach { FilterChip(selected = method == it, onClick = { choose(it) }, label = { Text(it.label) }) }
+        }
+        if (method != DeepMethod.OFF) {
+            val problem = status.problem
+            val lastCheck = status.lastCheck
+            Text(
+                problem ?: if (lastCheck == null) "Checking" else "Working. Last check ${relativeTime(now, lastCheck)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            )
+            if (problem != null) OutlinedButton(onClick = { choose(method) }) { Text("Try again") }
         }
     }
 }

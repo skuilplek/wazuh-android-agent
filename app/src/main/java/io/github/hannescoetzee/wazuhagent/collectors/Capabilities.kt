@@ -11,6 +11,8 @@ import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import io.github.hannescoetzee.wazuhagent.admin.AgentDeviceAdminReceiver
 import io.github.hannescoetzee.wazuhagent.admin.DeviceOwner
+import io.github.hannescoetzee.wazuhagent.deep.DeepMethod
+import io.github.hannescoetzee.wazuhagent.deep.DeepMonitor
 import org.json.JSONObject
 
 /** What the agent can see on this phone. [reason] says what is missing when [available] is false. */
@@ -25,6 +27,7 @@ object Capabilities {
     const val USAGE_ACCESS = "usage_access"
     const val BATTERY_UNRESTRICTED = "battery_unrestricted"
     const val EXACT_ALARM = "exact_alarm"
+    const val DEEP_MONITORING = "deep_monitoring"
     const val NOTIFICATIONS = "notifications"
 
     fun check(context: Context): List<Capability> {
@@ -78,6 +81,14 @@ object Capabilities {
                 Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || granted(context, Manifest.permission.POST_NOTIFICATIONS),
                 "The agent status notification is hidden",
             ),
+            DeepMonitor.method(context).let { method ->
+                val problem = DeepMonitor.status.value.problem
+                Capability(
+                    DEEP_MONITORING, "Deep monitoring",
+                    method != DeepMethod.OFF && problem == null,
+                    if (method == DeepMethod.OFF) "Turned off" else problem.orEmpty(),
+                )
+            },
         )
     }
 

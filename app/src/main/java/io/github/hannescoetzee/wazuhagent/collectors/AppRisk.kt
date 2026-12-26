@@ -25,14 +25,18 @@ enum class AppRisk(val id: String, val title: String, val explanation: String, v
         "sideloaded_tracking", "Can follow and record you",
         "It did not come from an app store, knows the location all the time, and may use the microphone or camera.", false,
     ),
+    COVERS_APPS(
+        "sideloaded_overlay", "Can draw over other apps",
+        "It did not come from an app store and can cover other apps, for example with a fake login screen.", false,
+    ),
 }
 
 private const val PREFIX = "android.permission."
 private val READS_SMS = setOf("READ_SMS", "RECEIVE_SMS").map { PREFIX + it }
 private val RECORDS = setOf("RECORD_AUDIO", "CAMERA").map { PREFIX + it }
 
-/** Risks of an app from what it holds now. System apps are left out: they need such access to work. */
-fun appRisks(source: AppSource, access: Set<SpecialAccess>, permissions: Collection<String>): List<AppRisk> {
+/** Risks of an app from what it holds now. [special] is only known with deep monitoring. System apps are left out: they need such access to work. */
+fun appRisks(source: AppSource, access: Set<SpecialAccess>, permissions: Collection<String>, special: Set<String> = emptySet()): List<AppRisk> {
     if (source == AppSource.SYSTEM) return emptyList()
     val sideloaded = source == AppSource.SIDELOADED
     val screen = SpecialAccess.ACCESSIBILITY in access
@@ -43,5 +47,6 @@ fun appRisks(source: AppSource, access: Set<SpecialAccess>, permissions: Collect
         if (screen && sms) add(AppRisk.SCREEN_AND_SMS)
         if (sideloaded && (sms || SpecialAccess.NOTIFICATIONS in access)) add(AppRisk.READS_CODES)
         if (sideloaded && PREFIX + "ACCESS_BACKGROUND_LOCATION" in permissions && RECORDS.any { it in permissions }) add(AppRisk.TRACKS)
+        if (sideloaded && PREFIX + "SYSTEM_ALERT_WINDOW" in special) add(AppRisk.COVERS_APPS)
     }
 }

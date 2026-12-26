@@ -9,6 +9,7 @@ import android.provider.Settings
 import io.github.hannescoetzee.wazuhagent.admin.DeviceCommands
 import io.github.hannescoetzee.wazuhagent.admin.DeviceOwner
 import io.github.hannescoetzee.wazuhagent.admin.OrgPolicy
+import io.github.hannescoetzee.wazuhagent.deep.DeepCollector
 import io.github.hannescoetzee.wazuhagent.dns.DnsRecording
 import io.github.hannescoetzee.wazuhagent.queue.EventQueue
 import io.github.hannescoetzee.wazuhagent.traffic.UploadCollector
@@ -50,12 +51,14 @@ class CollectorManager(
         DeviceCommands.restoreLocate(context)
         DnsRecording.startIfEnabled(context)
         OrgPolicy.applyIfEnabled(context)
+        scope.launch { Heartbeat(context).run(queue) }
         scope.launch {
             runCatching { posture.collectAndReport(queue) }.logUnlessCancelled("Posture collection failed")
             runCatching { packages.reconcile() }.logUnlessCancelled("Package reconcile failed")
             runCatching { permissions.collectAndReport(queue) }.logUnlessCancelled("Permission collection failed")
             runCatching { ProcessCollector(context).collectAndReport(queue) }.logUnlessCancelled("Process collection failed")
             runCatching { UploadCollector(context).collectAndReport(queue) }.logUnlessCancelled("Upload check failed")
+            runCatching { DeepCollector(context).collectAndReport(queue) }.logUnlessCancelled("Deep monitoring failed")
             runCatching { SecurityLogCollector(context).collectPreReboot(queue) }
                 .logUnlessCancelled("Pre-reboot security log collection failed")
         }
@@ -96,7 +99,10 @@ class CollectorManager(
 
         /** A new agent id on the manager should get a fresh inventory and first posture report. */
         fun resetState(context: Context) {
-            listOf("posture_state", "package_state", "network_state", "process_state", PermissionCollector.PREFS, UploadCollector.PREFS).forEach {
+            listOf(
+                "posture_state", "package_state", "network_state", "process_state",
+                PermissionCollector.PREFS, UploadCollector.PREFS, DeepCollector.PREFS, Heartbeat.PREFS,
+            ).forEach {
                 context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit()
             }
         }
