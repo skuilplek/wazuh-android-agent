@@ -8,8 +8,34 @@ plugins {
 // Set by build_app.sh --release. Without them the release APK is unsigned, never debug-signed:
 // Android only installs an update signed with the same key, so a public release must not depend
 // on one computer's debug key.
-val releaseKeystore: String? = System.getenv("RELEASE_KEYSTORE")?.takeIf { it.isNotEmpty() }
-val releaseKeystorePassword: String? = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+fun signingSetting(name: String): String? = System.getenv(name)?.takeIf { it.isNotBlank() }
+
+val releaseKeystore = signingSetting("RELEASE_KEYSTORE")
+val releaseKeystorePassword = signingSetting("RELEASE_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingSetting("RELEASE_KEY_ALIAS")
+val releaseKeyPassword = signingSetting("RELEASE_KEY_PASSWORD")
+
+// Null when signing is fully configured or not configured at all.
+val releaseSigningError: String? = run {
+    val settings = listOf(releaseKeystore, releaseKeystorePassword, releaseKeyAlias, releaseKeyPassword)
+    val missing = listOfNotNull(
+        "RELEASE_KEYSTORE".takeIf { releaseKeystore == null },
+        "RELEASE_KEYSTORE_PASSWORD".takeIf { releaseKeystorePassword == null },
+    )
+    when {
+        settings.all { it == null } -> null
+        missing.isNotEmpty() -> "Release signing is partly configured. Missing: ${missing.joinToString()}."
+        !rootProject.file(releaseKeystore!!).isFile -> "RELEASE_KEYSTORE is not a file: ${rootProject.file(releaseKeystore)}"
+        else -> null
+    }
+}
+
+// Only stops builds that sign a release, so RELEASE_KEYSTORE can stay set in a shell without
+// breaking debug builds.
+gradle.taskGraph.whenReady {
+    val signsRelease = allTasks.any { it.project == project && it.name in setOf("packageRelease", "signReleaseBundle") }
+    if (signsRelease && releaseSigningError != null) throw GradleException(releaseSigningError)
+}
 
 android {
     namespace = "io.github.hannescoetzee.wazuhagent"
@@ -24,12 +50,12 @@ android {
     }
 
     signingConfigs {
-        if (releaseKeystore != null) {
+        if (releaseKeystore != null && releaseSigningError == null) {
             create("release") {
                 storeFile = rootProject.file(releaseKeystore)
                 storePassword = releaseKeystorePassword
-                keyAlias = "wazuh-agent"
-                keyPassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias ?: "wazuh-agent"
+                keyPassword = releaseKeyPassword ?: releaseKeystorePassword
             }
         }
     }

@@ -7,7 +7,8 @@
 #   ./build_app.sh --create-key  create the release signing key, once
 #
 # --release signs with the key in RELEASE_KEYSTORE (default ~/.wazuh-agent/release.p12) and asks
-# for its password, unless RELEASE_KEYSTORE_PASSWORD is set.
+# for its password, unless RELEASE_KEYSTORE_PASSWORD is set. For an existing key, RELEASE_KEY_ALIAS
+# (default wazuh-agent) and RELEASE_KEY_PASSWORD (default the keystore password) can be set too.
 #
 # --release uploads the Gradle APK and a second copy named wazuh-agent-release.apk.
 # The website links to that stable name:
@@ -20,7 +21,7 @@ cd "$ROOT"
 
 GRADLE_FILE="app/build.gradle.kts"
 STABLE_NAME="wazuh-agent-release.apk"
-KEY_ALIAS="wazuh-agent"
+export RELEASE_KEY_ALIAS="${RELEASE_KEY_ALIAS:-wazuh-agent}"
 export RELEASE_KEYSTORE="${RELEASE_KEYSTORE:-$HOME/.wazuh-agent/release.p12}"
 KEYTOOL="${JAVA_HOME:+$JAVA_HOME/bin/}keytool"
 
@@ -44,7 +45,7 @@ create_key() {
   echo "Choose a password for the release key. It is not stored anywhere, so save it in a password manager."
   # keytool asks for the password itself, so it never reaches the command line or shell history.
   (umask 077 && "$KEYTOOL" -genkeypair -keystore "$RELEASE_KEYSTORE" -storetype PKCS12 \
-    -alias "$KEY_ALIAS" -keyalg RSA -keysize 4096 -sigalg SHA256withRSA -validity 18250 \
+    -alias "$RELEASE_KEY_ALIAS" -keyalg RSA -keysize 4096 -sigalg SHA256withRSA -validity 18250 \
     -dname "CN=Wazuh Android Agent")
   echo
   echo "Created ${RELEASE_KEYSTORE}."
@@ -64,8 +65,15 @@ check_key() {
   fi
   export RELEASE_KEYSTORE_PASSWORD
   if ! "$KEYTOOL" -list -keystore "$RELEASE_KEYSTORE" -storepass:env RELEASE_KEYSTORE_PASSWORD \
-    -alias "$KEY_ALIAS" >/dev/null 2>&1; then
-    echo "Could not open ${RELEASE_KEYSTORE}: wrong password, or no key named ${KEY_ALIAS}." >&2
+    -alias "$RELEASE_KEY_ALIAS" >/dev/null 2>&1; then
+    echo "Could not open ${RELEASE_KEYSTORE}: wrong password, or no key named ${RELEASE_KEY_ALIAS}." >&2
+    exit 1
+  fi
+  export RELEASE_KEY_PASSWORD="${RELEASE_KEY_PASSWORD:-$RELEASE_KEYSTORE_PASSWORD}"
+  # -list does not use the private key. A throwaway certificate request does, so it tests the key password.
+  if ! "$KEYTOOL" -certreq -keystore "$RELEASE_KEYSTORE" -storepass:env RELEASE_KEYSTORE_PASSWORD \
+    -alias "$RELEASE_KEY_ALIAS" -keypass:env RELEASE_KEY_PASSWORD </dev/null >/dev/null 2>&1; then
+    echo "Could not use the key ${RELEASE_KEY_ALIAS}: check RELEASE_KEY_PASSWORD." >&2
     exit 1
   fi
 }
@@ -156,7 +164,7 @@ stable_apk="app/build/outputs/apk/release/${STABLE_NAME}"
 cp "$versioned_apk" "$stable_apk"
 
 echo "Signing certificate checksum for the QR payload:"
-"$KEYTOOL" -exportcert -keystore "$RELEASE_KEYSTORE" -storepass:env RELEASE_KEYSTORE_PASSWORD -alias "$KEY_ALIAS" \
+"$KEYTOOL" -exportcert -keystore "$RELEASE_KEYSTORE" -storepass:env RELEASE_KEYSTORE_PASSWORD -alias "$RELEASE_KEY_ALIAS" \
   | openssl dgst -sha256 -binary | base64 | tr '+/' '-_' | tr -d '='
 
 echo "Pushing $(git rev-parse --abbrev-ref HEAD) and publishing ${tag}."
