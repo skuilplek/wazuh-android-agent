@@ -128,6 +128,19 @@ Device Owner phones need a factory reset. Running `assembleRelease` without the 
 builds an unsigned APK. A phone with an older build signed with the debug key has to uninstall it
 first.
 
+To sign with a key you already have, or from CI, set these environment variables. They work with
+`./build_app.sh --release` and with `./gradlew :app:assembleRelease`:
+
+| Variable | Value |
+|---|---|
+| `RELEASE_KEYSTORE` | path to the keystore |
+| `RELEASE_KEYSTORE_PASSWORD` | keystore password |
+| `RELEASE_KEY_ALIAS` | key alias, `wazuh-agent` if not set |
+| `RELEASE_KEY_PASSWORD` | key password, the keystore password if not set |
+
+If any of them is set, `assembleRelease` needs the first two and fails with the name of the missing
+one, so a typo in one name does not quietly produce an unsigned APK. Debug builds ignore them.
+
 ## Install on the phone
 
 1. On the phone, enable **Developer options > USB debugging** and connect it by USB.
