@@ -34,6 +34,12 @@ class SecureStore(context: Context) {
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
     )
 
+    init {
+        // Versions up to 1.0.0 kept the password after enrollment.
+        if (prefs.contains(K_AGENT_KEY) && prefs.contains(K_PASSWORD)) prefs.edit { remove(K_PASSWORD) }
+    }
+
+    /** The password is only stored until the phone is enrolled, for a later attempt. */
     var config: ManagerConfig?
         get() {
             val host = prefs.getString(K_HOST, null) ?: return null
@@ -55,7 +61,11 @@ class SecureStore(context: Context) {
                 putString(K_HOST, value.host)
                 putInt(K_ENROLL_PORT, value.enrollPort)
                 putInt(K_PORT, value.port)
-                putString(K_PASSWORD, value.password)
+                if (value.password.isEmpty() || prefs.contains(K_AGENT_KEY)) {
+                    remove(K_PASSWORD)
+                } else {
+                    putString(K_PASSWORD, value.password)
+                }
                 putString(K_NAME, value.agentName)
                 putString(K_GROUPS, value.groups)
                 putInt(K_KEEPALIVE, value.keepaliveSeconds)
@@ -71,10 +81,21 @@ class SecureStore(context: Context) {
         get() = prefs.getString(K_AGENT_VERSION, null)
         set(value) = prefs.edit { putString(K_AGENT_VERSION, value) }
 
-    /** SHA-256 of the authd certificate seen at first enrollment. */
-    var pinnedCertSha256: String?
+    /** SHA-256 of the authd certificate, seen at first enrollment or given in the QR code. */
+    val pinnedCertSha256: String?
         get() = prefs.getString(K_CERT_PIN, null)
-        set(value) = prefs.edit { putString(K_CERT_PIN, value) }
+
+    /** The pin an enrollment with [host] must match, or null to trust the first certificate. */
+    fun pinFor(host: String): String? {
+        // Pins saved before the host was stored belong to the enrolled manager.
+        val pinnedHost = prefs.getString(K_CERT_PIN_HOST, null) ?: config?.host?.takeIf { agentKey != null }
+        return pinForHost(host, pinnedCertSha256, pinnedHost)
+    }
+
+    fun savePin(host: String, certSha256: String) = prefs.edit(commit = true) {
+        putString(K_CERT_PIN, certSha256)
+        putString(K_CERT_PIN_HOST, host)
+    }
 
     var mergedSum: String
         get() = prefs.getString(K_MERGED_SUM, "x") ?: "x"
@@ -97,18 +118,43 @@ class SecureStore(context: Context) {
         }
     }
 
-    /** A new key means the manager starts counting from zero again. */
-    fun saveEnrollment(key: AgentKey, agentVersion: String?, certSha256: String) = prefs.edit(commit = true) {
+    /** The newest message counter received from [peer] (address and agent key). Another peer starts without one. */
+    fun receiverCounterStore(peer: String): CounterStore = object : CounterStore {
+        override fun load(): CounterValue? {
+            if (prefs.getString(K_RECEIVED_PEER, null) != peer) return null
+            return CounterValue(prefs.getLong(K_RECEIVED_GLOBAL, 0), prefs.getInt(K_RECEIVED_LOCAL, 0))
+        }
+
+        override fun save(value: CounterValue) = prefs.edit {
+            putString(K_RECEIVED_PEER, peer)
+            putLong(K_RECEIVED_GLOBAL, value.global)
+            putInt(K_RECEIVED_LOCAL, value.local)
+        }
+    }
+
+    /**
+     * A new key means the manager starts counting from zero again. It also makes recorded
+     * messages worthless, so the receive counter starts over too.
+     */
+    fun saveEnrollment(host: String, key: AgentKey, agentVersion: String?, certSha256: String) = prefs.edit(commit = true) {
         putString(K_AGENT_KEY, key.toKeysLine())
+        remove(K_PASSWORD)
         putString(K_AGENT_VERSION, agentVersion)
-        if (certSha256.isNotEmpty()) putString(K_CERT_PIN, certSha256)
+        if (certSha256.isNotEmpty()) {
+            putString(K_CERT_PIN, certSha256)
+            putString(K_CERT_PIN_HOST, host)
+        }
         putString(K_MERGED_SUM, "x")
         remove(K_COUNTER_GLOBAL)
         remove(K_COUNTER_LOCAL)
+        remove(K_RECEIVED_PEER)
     }
 
     fun clearEnrollment() = prefs.edit(commit = true) {
-        listOf(K_AGENT_KEY, K_AGENT_VERSION, K_CERT_PIN, K_MERGED_SUM, K_COUNTER_GLOBAL, K_COUNTER_LOCAL, K_ENABLED)
+        listOf(
+            K_AGENT_KEY, K_AGENT_VERSION, K_CERT_PIN, K_CERT_PIN_HOST, K_MERGED_SUM, K_COUNTER_GLOBAL, K_COUNTER_LOCAL,
+            K_RECEIVED_PEER, K_ENABLED,
+        )
             .forEach { remove(it) }
     }
 
@@ -123,9 +169,13 @@ class SecureStore(context: Context) {
         const val K_AGENT_KEY = "agent_key"
         const val K_AGENT_VERSION = "agent_version"
         const val K_CERT_PIN = "cert_sha256"
+        const val K_CERT_PIN_HOST = "cert_host"
         const val K_MERGED_SUM = "merged_sum"
         const val K_ENABLED = "agent_enabled"
         const val K_COUNTER_GLOBAL = "counter_global"
         const val K_COUNTER_LOCAL = "counter_local"
+        const val K_RECEIVED_PEER = "received_peer"
+        const val K_RECEIVED_GLOBAL = "received_global"
+        const val K_RECEIVED_LOCAL = "received_local"
     }
 }

@@ -28,7 +28,11 @@ It reports:
   foreground services on Android 10 and newer. Usage Access does not include memory per app.
 - **Agent log**: the app's own errors and crashes.
 
-Events are queued in a local database while the phone is offline. The **Events** tab in the
+Events are queued in a local database until the manager confirms them. The manager only acks
+keepalives, so after sending events the agent sends one early, at most every 10 seconds.
+Events sent but not confirmed when the connection drops are sent again, so the manager can
+receive an event twice. The queue holds 20,000 events. When it is full the oldest are dropped
+and the agent log says how many (rule 100271). The **Events** tab in the
 app lists the last 500 events since the app started, whether each was sent yet, and the full
 JSON on tap, with search, a filter per event type and a pause button.
 
@@ -83,7 +87,8 @@ that commit. The release includes `wazuh-agent-<versionName>-release.apk` and
 2. Run `$ANDROID_HOME/platform-tools/adb install -r app/build/outputs/apk/debug/wazuh-agent-*-debug.apk`.
 3. Open **Wazuh Agent**. It opens on the **Settings** tab until the phone is enrolled. Enter
    the manager address, add the enrollment password if the manager uses one, then tap
-   **Enroll**.
+   **Enroll**. The password is deleted from the phone once it is enrolled, so type it again to
+   re-enroll.
 4. Allow the notification, and allow the app to run unrestricted in the background so
    Android does not kill the connection. While the agent is running it holds a wake lock
    so the session stays up with the screen off. **Run unrestricted in background** is still
@@ -135,8 +140,12 @@ command, and a device admin that is not Device Owner cannot run any of them.
 With adb, after installing the app on the freshly reset phone:
 
 ```sh
-adb shell dpm set-device-owner com.wazuh_mobile_client.android/io.github.hannescoetzee.wazuhagent.admin.AgentDeviceAdminReceiver
+adb shell dpm set-device-owner com.wazuh_mobile_client.android/io.github.hannescoetzee.wazuhagent.admin.DeviceOwnerReceiver
 ```
+
+`DeviceOwnerReceiver` has the lock and wipe policies those commands need. The device admin
+offered on personal phones does not. A phone made Device Owner with the older
+`AgentDeviceAdminReceiver` cannot be locked or wiped until it is factory-reset and set up again.
 
 Then open the app and enroll as usual. The **Capabilities** card shows whether the security
 and network logs are on. Android delivers both logs in batches, often an hour or more apart,
@@ -176,7 +185,19 @@ it Device Owner and enrolls with the manager without anyone typing the settings.
 4. On the phone's welcome screen, tap six times to open the QR reader and scan the code.
 
 If enrollment fails during setup (for example, the manager is not reachable yet), the
-settings are kept and you can tap **Enroll** in the app later.
+settings, password and pinned certificate are kept and you can tap **Enroll** in the app later.
+The app does not show the password, uses it only for that manager address, and deletes it after
+enrolling. A
+manager with a different certificate is refused. If `manager_cert_sha256` is not a valid
+SHA-256, none of the settings are used.
+
+## Replayed manager messages
+
+The agent remembers the newest message counter it received and drops older messages, so a
+recorded command cannot be run again. If the manager is reinstalled or restored from an older
+backup, its counter goes back and the phone reports that it rejected an old message. Re-enroll
+the phone to fix it. Cluster nodes each keep their own counter, so point the phone at one node,
+not at a load balancer.
 
 ## Live protocol test (optional)
 

@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [master, development]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Unit tests
+        run: ./gradlew :protocol:test :app:testDebugUnitTest --continue
+      - name: Lint
+        run: ./gradlew :app:lintDebug
+      # Checks that the shrunk build works. The APK is not published.
+      - name: Release build
+        run: ./gradlew :app:assembleRelease
+
+  manager:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Integration tests
+        working-directory: manager/integrations
+        run: python3 -m unittest test_android_intel

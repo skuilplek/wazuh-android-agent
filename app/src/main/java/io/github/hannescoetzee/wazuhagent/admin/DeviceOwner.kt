@@ -13,7 +13,7 @@ object DeviceOwner {
     fun enableLogging(context: Context) {
         if (!isDeviceOwner(context)) return
         val dpm = context.getSystemService(DevicePolicyManager::class.java)
-        val admin = AgentDeviceAdminReceiver.component(context)
+        val admin = AgentDeviceAdminReceiver.active(context)
         runCatching {
             if (!dpm.isSecurityLoggingEnabled(admin)) dpm.setSecurityLoggingEnabled(admin, true)
             if (!dpm.isNetworkLoggingEnabled(admin)) dpm.setNetworkLoggingEnabled(admin, true)

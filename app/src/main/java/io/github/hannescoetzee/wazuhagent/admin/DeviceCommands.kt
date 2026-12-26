@@ -1,19 +1,25 @@
 package io.github.hannescoetzee.wazuhagent.admin
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.PendingIntent
+import android.app.admin.DeviceAdminInfo
+import android.app.admin.DevicePolicyManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.os.Build
 import android.os.CancellationSignal
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
 import io.github.hannescoetzee.wazuhagent.collectors.Events
 import io.github.hannescoetzee.wazuhagent.queue.EventQueue
+import io.github.hannescoetzee.wazuhagent.service.AgentForegroundService
 import org.json.JSONObject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -31,14 +37,31 @@ object DeviceCommands {
     private val lock = Mutex()
 
     /**
-     * Undoes a locate grant that did not finish, for example because the process was killed
-     * after the permission was granted. A grant the user already had is left as it was.
+     * Undoes the grants of a locate command. Android kills the app when it loses a permission, so
+     * this may stop halfway. The record is only removed at the end, and the next service start
+     * calls this again to finish.
      */
-    fun restoreInterruptedLocate(context: Context) {
+    fun restoreLocate(context: Context) {
         if (!DeviceOwner.isDeviceOwner(context)) return
         val prefs = locatePrefs(context)
-        val saved = prefs.getString(KEY_LOCATE, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
-        if (saved != null) runCatching { restoreLocate(context, saved) }
+        val record = prefs.getString(KEY_LOCATE, null)?.let { LocateRecord.parse(it) }
+        if (record != null) {
+            val dpm = context.getSystemService(DevicePolicyManager::class.java)
+            val admin = AgentDeviceAdminReceiver.active(context)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !record.locationWasEnabled) {
+                runCatching { dpm.setLocationEnabled(admin, false) }
+            }
+            val revoke = record.permissions.filter { mustRevoke(it, granted(context, it.name)) }
+            if (revoke.isNotEmpty()) AgentForegroundService.scheduleRestart(context)
+            revoke.forEach {
+                runCatching {
+                    dpm.setPermissionGrantState(admin, context.packageName, it.name, DevicePolicyManager.PERMISSION_GRANT_STATE_DENIED)
+                }
+            }
+            record.permissions.forEach {
+                runCatching { dpm.setPermissionGrantState(admin, context.packageName, it.name, it.grantState) }
+            }
+        }
         if (prefs.contains(KEY_LOCATE)) prefs.edit().remove(KEY_LOCATE).commit()
     }
 
@@ -53,14 +76,19 @@ object DeviceCommands {
             wipe(context, queue, request)
             return@withLock
         }
-        val outcome = try {
-            run(context, queue, request)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            CommandOutcome("error", e.message ?: e.javaClass.simpleName, packageNameFrom(request.extraArgs, request.alert))
+        try {
+            val outcome = try {
+                run(context, queue, request)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                CommandOutcome("error", e.message ?: e.javaClass.simpleName, packageNameFrom(request.extraArgs, request.alert))
+            }
+            queue.enqueue(response(request.command, outcome.result, outcome.detail, outcome.packageName))
+        } finally {
+            // After the result is stored, because revoking the permission can kill the app.
+            if (request.command == "android-locate") restoreLocate(context)
         }
-        queue.enqueue(response(request.command, outcome.result, outcome.detail, outcome.packageName))
     }
 
     private suspend fun wipe(context: Context, queue: EventQueue, request: ExecRequest) {
@@ -68,11 +96,20 @@ object DeviceCommands {
             queue.enqueue(response(request.command, "denied", "Wipe requires extra arg $WIPE_CONFIRM", null))
             return
         }
+        val dpm = context.getSystemService(DevicePolicyManager::class.java)
+        if (!dpm.hasGrantedPolicy(AgentDeviceAdminReceiver.active(context), DeviceAdminInfo.USES_POLICY_WIPE_DATA)) {
+            queue.enqueue(response(request.command, "error", OLD_COMPONENT, null))
+            return
+        }
         queue.enqueue(response(request.command, "ok", "Factory reset starting", null))
         delay(WIPE_DELAY_MS)
         try {
-            val dpm = context.getSystemService(android.app.admin.DevicePolicyManager::class.java)
-            dpm.wipeData(android.app.admin.DevicePolicyManager.WIPE_EXTERNAL_STORAGE)
+            // wipeData() throws on the main user for apps that target Android 14 or newer.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                dpm.wipeDevice(DevicePolicyManager.WIPE_EXTERNAL_STORAGE)
+            } else {
+                dpm.wipeData(DevicePolicyManager.WIPE_EXTERNAL_STORAGE)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -108,86 +145,59 @@ object DeviceCommands {
     }
 
     private fun lock(context: Context, extraArgs: List<String>): CommandOutcome {
-        val dpm = context.getSystemService(android.app.admin.DevicePolicyManager::class.java)
-        val admin = AgentDeviceAdminReceiver.component(context)
-        dpm.setDeviceOwnerLockScreenInfo(admin, lockMessage(extraArgs))
+        val dpm = context.getSystemService(DevicePolicyManager::class.java)
+        val admin = AgentDeviceAdminReceiver.active(context)
+        if (!dpm.hasGrantedPolicy(admin, DeviceAdminInfo.USES_POLICY_FORCE_LOCK)) return error(OLD_COMPONENT, null)
         dpm.lockNow()
+        dpm.setDeviceOwnerLockScreenInfo(admin, lockMessage(extraArgs))
         return ok("Device locked", null)
     }
 
     private suspend fun locate(context: Context, queue: EventQueue): CommandOutcome {
-        val dpm = context.getSystemService(android.app.admin.DevicePolicyManager::class.java)
-        val admin = AgentDeviceAdminReceiver.component(context)
-        val fine = Manifest.permission.ACCESS_FINE_LOCATION
-        val coarse = Manifest.permission.ACCESS_COARSE_LOCATION
-        val granted = android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED
-        val previousFine = dpm.getPermissionGrantState(admin, context.packageName, fine)
-        val previousCoarse = dpm.getPermissionGrantState(admin, context.packageName, coarse)
+        val dpm = context.getSystemService(DevicePolicyManager::class.java)
+        val admin = AgentDeviceAdminReceiver.active(context)
         val locations = context.getSystemService(LocationManager::class.java)
-        val wasEnabled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) locations.isLocationEnabled else true
-        locatePrefs(context).edit()
-            .putString(
-                KEY_LOCATE,
-                JSONObject()
-                    .put("fine", previousFine)
-                    .put("coarse", previousCoarse)
-                    .put("location_was_enabled", wasEnabled)
-                    .toString(),
-            )
-            .commit()
-        if (previousFine != granted) dpm.setPermissionGrantState(admin, context.packageName, fine, granted)
-        if (previousCoarse != granted) dpm.setPermissionGrantState(admin, context.packageName, coarse, granted)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !wasEnabled) dpm.setLocationEnabled(admin, true)
-        return try {
-            val fixes = readFixes(context, locations)
-            fixes.forEach { queue.enqueue(it) }
-            if (fixes.isEmpty()) error("No location fix", null) else ok("Sent ${fixes.size} location events", null)
-        } finally {
-            runCatching { restoreLocate(context, previousFine, previousCoarse, wasEnabled) }
-            locatePrefs(context).edit().remove(KEY_LOCATE).commit()
+        val wasEnabled = LocationManagerCompat.isLocationEnabled(locations)
+        if (!wasEnabled && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return error("Location is off, and turning it on remotely requires Android 11", null)
         }
+        val prefs = locatePrefs(context)
+        // A record left by an unfinished restore describes the original state. Keep it.
+        if (!prefs.contains(KEY_LOCATE)) {
+            val before = LOCATE_PERMISSIONS.map {
+                LocatePermission(it, dpm.getPermissionGrantState(admin, context.packageName, it), granted(context, it))
+            }
+            prefs.edit().putString(KEY_LOCATE, LocateRecord(before, wasEnabled).toJson()).commit()
+        }
+        LOCATE_PERMISSIONS.filter { !granted(context, it) }.forEach {
+            dpm.setPermissionGrantState(admin, context.packageName, it, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED)
+        }
+        if (!LOCATE_PERMISSIONS.all { granted(context, it) }) return error("Android refused the location permission", null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !wasEnabled) dpm.setLocationEnabled(admin, true)
+        val fixes = readFixes(context, locations)
+        fixes.forEach { queue.enqueue(it) }
+        return if (fixes.isEmpty()) error("No location fix", null) else ok("Sent ${fixes.size} location events", null)
     }
 
-    private fun restoreLocate(context: Context, saved: JSONObject) {
-        restoreLocate(
-            context,
-            saved.optInt("fine", android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT),
-            saved.optInt("coarse", android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT),
-            saved.optBoolean("location_was_enabled", true),
-        )
-    }
-
-    private fun restoreLocate(context: Context, previousFine: Int, previousCoarse: Int, locationWasEnabled: Boolean) {
-        val dpm = context.getSystemService(android.app.admin.DevicePolicyManager::class.java)
-        val admin = AgentDeviceAdminReceiver.component(context)
-        val granted = android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !locationWasEnabled) {
-            runCatching { dpm.setLocationEnabled(admin, false) }
-        }
-        if (previousFine != granted) {
-            runCatching { dpm.setPermissionGrantState(admin, context.packageName, Manifest.permission.ACCESS_FINE_LOCATION, previousFine) }
-        }
-        if (previousCoarse != granted) {
-            runCatching { dpm.setPermissionGrantState(admin, context.packageName, Manifest.permission.ACCESS_COARSE_LOCATION, previousCoarse) }
-        }
-    }
+    private fun granted(context: Context, permission: String) =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
     private fun locatePrefs(context: Context) = context.getSharedPreferences(LOCATE_PREFS, Context.MODE_PRIVATE)
 
     private suspend fun changePackage(
         context: Context,
         packageName: String?,
-        block: suspend (android.app.admin.DevicePolicyManager, android.content.ComponentName, String) -> CommandOutcome,
+        block: suspend (DevicePolicyManager, android.content.ComponentName, String) -> CommandOutcome,
     ): CommandOutcome {
         if (packageName == null) return error("Package name missing", null)
         if (packageName == context.packageName) return CommandOutcome("denied", "Refusing to change the agent", packageName)
-        val dpm = context.getSystemService(android.app.admin.DevicePolicyManager::class.java)
-        return block(dpm, AgentDeviceAdminReceiver.component(context), packageName)
+        val dpm = context.getSystemService(DevicePolicyManager::class.java)
+        return block(dpm, AgentDeviceAdminReceiver.active(context), packageName)
     }
 
     private suspend fun clearData(
         context: Context,
-        dpm: android.app.admin.DevicePolicyManager,
+        dpm: DevicePolicyManager,
         admin: android.content.ComponentName,
         packageName: String,
     ): CommandOutcome {
@@ -200,6 +210,8 @@ object DeviceCommands {
         return if (succeeded) ok("Cleared data for $packageName", packageName) else error("Could not clear $packageName", packageName)
     }
 
+    /** A Device Owner may uninstall without holding the delete permissions. */
+    @SuppressLint("MissingPermission")
     private suspend fun uninstall(context: Context, packageName: String): CommandOutcome {
         val action = "${context.packageName}.UNINSTALL_RESULT"
         var receiver: BroadcastReceiver? = null
@@ -244,7 +256,9 @@ object DeviceCommands {
         }
     }
 
-    private suspend fun readFixes(context: Context, locations: LocationManager): List<org.json.JSONObject> {
+    /** [locate] checks the permission. */
+    @SuppressLint("MissingPermission")
+    private suspend fun readFixes(context: Context, locations: LocationManager): List<JSONObject> {
         val last = providers(locations).firstNotNullOfOrNull { provider ->
             runCatching { locations.getLastKnownLocation(provider) }.getOrNull()
         }
@@ -254,6 +268,7 @@ object DeviceCommands {
             .map { locationEvent(it) }
     }
 
+    @SuppressLint("MissingPermission")
     private suspend fun currentFix(context: Context, locations: LocationManager): Location? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         val provider = providers(locations).firstOrNull() ?: return null
@@ -301,6 +316,16 @@ object DeviceCommands {
     private fun error(detail: String, packageName: String?) = CommandOutcome("error", detail, packageName)
 
     private data class CommandOutcome(val result: String, val detail: String, val packageName: String?)
+
+    private const val OLD_COMPONENT =
+        "This phone was made Device Owner without the lock and wipe policies. Factory-reset it and use DeviceOwnerReceiver"
+
+    /** Fine and coarse first: Android only grants background access on top of them. */
+    private val LOCATE_PERMISSIONS = buildList {
+        add(Manifest.permission.ACCESS_FINE_LOCATION)
+        add(Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+    }
 
     private const val WIPE_DELAY_MS = 3_000L
     private const val UNINSTALL_TIMEOUT_MS = 60_000L

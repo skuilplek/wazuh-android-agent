@@ -10,3 +10,4 @@ captures/
 *.apk
 *.keystore
 cve-lite-scan-*.json
+__pycache__/

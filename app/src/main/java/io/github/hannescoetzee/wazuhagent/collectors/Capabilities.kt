@@ -29,7 +29,7 @@ object Capabilities {
 
     fun check(context: Context): List<Capability> {
         val dpm = context.getSystemService(DevicePolicyManager::class.java)
-        val admin = AgentDeviceAdminReceiver.component(context)
+        val admin = AgentDeviceAdminReceiver.active(context)
         val owner = DeviceOwner.isDeviceOwner(context)
         return listOf(
             Capability(

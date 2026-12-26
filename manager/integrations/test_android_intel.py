@@ -23,7 +23,10 @@ def alert(android, agent_name="pixel"):
 
 class IntelTests(unittest.TestCase):
     def test_virustotal_hit_emits_one_hash_event(self):
+        urls = []
+
         def fetch(url, method="GET", data=None, headers=None):
+            urls.append(url)
             self.assertIn("virustotal", url)
             self.assertEqual(headers["x-apikey"], "vt-key")
             return {"data": {"attributes": {"last_analysis_stats": {"malicious": 4}}}}
@@ -39,7 +42,9 @@ class IntelTests(unittest.TestCase):
                 now=NOW,
                 fetch=fetch,
             )
-        self.assertEqual([event["indicator_type"] for event in emitted], ["apk_sha256", "signer_sha256"])
+        self.assertEqual([event["indicator_type"] for event in emitted], ["apk_sha256"])
+        # The signer is a certificate, not a file, so looking it up would only waste quota.
+        self.assertEqual(urls, [f"https://www.virustotal.com/api/v3/files/{APK}"])
         self.assertEqual(emitted[0]["source"], "virustotal")
         self.assertEqual(emitted[0]["package"], "com.bad.app")
         self.assertEqual(emitted[0]["agent_name"], "pixel")
@@ -83,7 +88,8 @@ class IntelTests(unittest.TestCase):
 
     def test_listed_host_emits_host_event(self):
         def fetch(url, method="GET", data=None, headers=None):
-            return {"query_status": "is_host"}
+            # Shape of a hit in https://urlhaus-api.abuse.ch/ (host information).
+            return {"query_status": "ok", "url_count": "1", "urls": [{"url_status": "online"}]}
 
         emitted = []
         with tempfile.TemporaryDirectory() as directory:
@@ -99,6 +105,21 @@ class IntelTests(unittest.TestCase):
         self.assertEqual(emitted[0]["kind"], "host")
         self.assertEqual(emitted[0]["indicator"], "evil.example")
         self.assertEqual(emitted[0]["indicator_type"], "hostname")
+
+    def test_unlisted_host_emits_nothing(self):
+        for status in ("no_results", "invalid_host"):
+            emitted = []
+            with tempfile.TemporaryDirectory() as directory:
+                android_intel.run(
+                    alert({"type": "network_log", "kind": "connect", "package": "com.example", "ip": "192.0.2.1"}),
+                    abuse_key="abuse",
+                    vt_key="",
+                    cache_dir=Path(directory),
+                    emit=emitted.append,
+                    now=NOW,
+                    fetch=lambda *args, **kwargs: {"query_status": status},
+                )
+            self.assertEqual(emitted, [])
 
     def test_bulletin_lists_cves_fixed_after_the_device_patch(self):
         vulns = [{

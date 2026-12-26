@@ -54,22 +54,19 @@ def lookup_hashes(alert, android, abuse_key, vt_key, cache_dir, emit, now, fetch
     if not abuse_key and not vt_key:
         return
     package = android.get("package") or android.get("process") or ""
-    hashes = []
-    apk = android.get("apk_sha256") or ""
-    if is_sha256(apk):
-        hashes.append(("apk_sha256", apk))
-    for signer in signer_list(android):
-        hashes.append(("signer_sha256", signer))
+    # Only the APK: both services index files, so the digest of a signing certificate never matches.
+    digest = android.get("apk_sha256") or ""
+    if not is_sha256(digest):
+        return
     cache = Cache(cache_dir / "hash-cache.json")
-    for indicator_type, digest in hashes:
-        source = cache.get(digest, now, HASH_TTL)
+    source = cache.get(digest, now, HASH_TTL)
+    if source is None:
+        source = hash_reputation(digest, abuse_key, vt_key, fetch)
         if source is None:
-            source = hash_reputation(digest, abuse_key, vt_key, fetch)
-            if source is None:
-                continue
-            cache.put(digest, source, now)
-        if source != "clean":
-            emit(threat_event(alert, "hash", source, digest, indicator_type, package=package, now=now))
+            return
+        cache.put(digest, source, now)
+    if source != "clean":
+        emit(threat_event(alert, "hash", source, digest, "apk_sha256", package=package, now=now))
 
 
 def lookup_host(alert, android, abuse_key, cache_dir, emit, now, fetch):
@@ -81,7 +78,7 @@ def lookup_host(alert, android, abuse_key, cache_dir, emit, now, fetch):
         indicator = android.get("ip") or ""
     if not usable_host(indicator):
         return
-    cache = Cache(cache_dir / "host-cache.json")
+    cache = Cache(cache_dir / "urlhaus-cache.json")
     cached = cache.get(indicator, now, HASH_TTL)
     listed = cached
     if listed is None:
@@ -162,7 +159,7 @@ def host_is_listed(host, abuse_key, fetch):
     )
     if body is None:
         return None
-    return body.get("query_status") == "is_host"
+    return body.get("query_status") == "ok"
 
 
 def fetch_osv(release, patch, fetch):
@@ -235,19 +232,6 @@ def android_fields(alert):
     if isinstance(data.get("android"), dict):
         return data["android"]
     return data if isinstance(data, dict) else {}
-
-
-def signer_list(android):
-    signers = []
-    primary = android.get("signer_sha256") or ""
-    if is_sha256(primary):
-        signers.append(primary)
-    extra = android.get("signers") or []
-    if isinstance(extra, list):
-        for item in extra:
-            if is_sha256(item) and item not in signers:
-                signers.append(item)
-    return signers
 
 
 def threat_event(alert, kind, source, indicator, indicator_type, package="", now=None):

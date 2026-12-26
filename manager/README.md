@@ -85,7 +85,7 @@ jq -r 'select(.data.android.type == "package_inventory" and (.data.android.syste
 
 ## 5. Threat intel and Device Owner commands (optional)
 
-[`integrations/custom-android-intel`](integrations/custom-android-intel) looks up APK and signer
+[`integrations/custom-android-intel`](integrations/custom-android-intel) looks up APK
 hashes, DNS names and connection addresses, and Android bulletin CVEs for the phone's
 `security_patch`. Copy it and `android_intel.py` into the manager's integrations directory
 and restart:
@@ -139,8 +139,11 @@ timeout suffix (`android-lock0`); the phone strips it. Any other command, includ
 | `android-clear` | Clear one app's data (Android 9+) |
 | `android-uninstall` | Uninstall one app |
 | `android-lock` | Lock the phone. Extra arguments are the lock-screen message |
-| `android-locate` | Grant location for this command, send a fix or two, then revoke it |
+| `android-locate` | Grant location for this command, send a fix or two, then revoke it. Android may restart the agent when it is revoked. If location is off, turning it on needs Android 11+ |
 | `android-wipe` | Factory reset, only if the extra arguments include `confirm-wipe` |
+
+`android-lock` and `android-wipe` need a phone that was made Device Owner with
+`DeviceOwnerReceiver`. See the main README.
 
 The package name comes from an extra argument or from `data.android.package` on the alert.
 Do not bind `android-wipe` to a rule. Run it by hand when a wipe is actually required.
@@ -246,7 +249,7 @@ The failed-unlock scenario needs a PIN lock and the agent's device admin turned 
 | 100265 | 10 | Agent device admin turned off |
 | 100270-100272 | 3-7 | Agent log, warnings/errors, crashes |
 | 100225 | 3 | Threat-intel result from the integrator |
-| 100226 | 12 | MalwareBazaar or VirusTotal matched an APK or signer hash |
+| 100226 | 12 | MalwareBazaar or VirusTotal matched an APK hash |
 | 100227 | 10 | URLhaus listed a DNS name or connection address |
 | 100228 | 8 | Android security patch is missing bulletin CVEs |
 | 100273 | 3 | Device Owner command result |

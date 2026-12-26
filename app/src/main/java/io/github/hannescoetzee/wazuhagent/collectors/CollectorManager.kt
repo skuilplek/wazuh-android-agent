@@ -44,7 +44,7 @@ class CollectorManager(
         }
         PostureWorker.schedule(context)
         DeviceOwner.enableLogging(context)
-        DeviceCommands.restoreInterruptedLocate(context)
+        DeviceCommands.restoreLocate(context)
         OrgPolicy.applyIfEnabled(context)
         scope.launch {
             runCatching { posture.collectAndReport(queue) }.logUnlessCancelled("Posture collection failed")

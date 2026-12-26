@@ -68,6 +68,7 @@ fun SettingsScreen(
     onEnroll: () -> Unit,
     onSave: () -> Unit,
     onForget: () -> Unit,
+    onClearPassword: () -> Unit,
     onOrgPolicy: (Boolean) -> Unit,
 ) {
     val byName = capabilities.associateBy { it.name }
@@ -77,7 +78,7 @@ fun SettingsScreen(
             Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            ManagerCard(ui, onFormChange, onEnroll, onSave)
+            ManagerCard(ui, onFormChange, onEnroll, onSave, onClearPassword)
             ui.enrollment?.let { EnrollmentCard(it, onForget) }
 
             SectionCard(title = "Permissions") {
@@ -135,9 +136,12 @@ private fun ManagerCard(
     onFormChange: ((SetupForm) -> SetupForm) -> Unit,
     onEnroll: () -> Unit,
     onSave: () -> Unit,
+    onClearPassword: () -> Unit,
 ) {
     val form = ui.form
-    var showPassword by rememberSaveable { mutableStateOf(false) }
+    // Hidden again once the field is emptied, for example after enrolling.
+    var showPassword by rememberSaveable(form.password.isEmpty()) { mutableStateOf(false) }
+    val usesSavedPassword = form.password.isEmpty() && ui.hasSavedPassword
     SectionCard(title = "Manager connection") {
         if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         OutlinedTextField(
@@ -165,7 +169,14 @@ private fun ManagerCard(
             trailingIcon = {
                 if (form.password.isNotEmpty()) {
                     TextButton(onClick = { showPassword = !showPassword }) { Text(if (showPassword) "Hide" else "Show") }
+                } else if (usesSavedPassword) {
+                    TextButton(onClick = onClearPassword) { Text("Clear") }
                 }
+            },
+            supportingText = if (usesSavedPassword) {
+                { Text("A saved password is used. It is deleted after enrollment.") }
+            } else {
+                null
             },
             modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),

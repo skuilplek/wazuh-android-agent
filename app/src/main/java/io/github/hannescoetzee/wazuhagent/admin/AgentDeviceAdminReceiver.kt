@@ -19,10 +19,11 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /**
- * Device admin with only the watch-login policy, for failed-unlock reports. When the app is
- * also Device Owner, the same receiver gets the security and network log callbacks.
+ * Device admin with only the watch-login policy, for failed-unlock reports on personal phones.
+ * Device Owner phones use [DeviceOwnerReceiver], which inherits the callbacks here, including
+ * the security and network log ones.
  */
-class AgentDeviceAdminReceiver : DeviceAdminReceiver() {
+open class AgentDeviceAdminReceiver : DeviceAdminReceiver() {
 
     override fun onEnabled(context: Context, intent: Intent) {
         DeviceOwner.enableLogging(context)
@@ -64,6 +65,7 @@ class AgentDeviceAdminReceiver : DeviceAdminReceiver() {
     }
 
     override fun onPasswordFailed(context: Context, intent: Intent, user: UserHandle) {
+        if (isDuplicate(context)) return
         val attempts = runCatching {
             context.getSystemService(DevicePolicyManager::class.java).currentFailedPasswordAttempts
         }.getOrDefault(-1)
@@ -77,6 +79,7 @@ class AgentDeviceAdminReceiver : DeviceAdminReceiver() {
     }
 
     override fun onPasswordSucceeded(context: Context, intent: Intent, user: UserHandle) {
+        if (isDuplicate(context)) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val failures = prefs.getInt(KEY_FAILURES, 0)
         if (failures == 0) return
@@ -86,6 +89,9 @@ class AgentDeviceAdminReceiver : DeviceAdminReceiver() {
             put("failures_before", failures)
         }
     }
+
+    /** Android calls every active admin of the app. Only the one in use reports unlocks. */
+    private fun isDuplicate(context: Context) = getWho(context) != active(context)
 
     private fun enqueue(context: Context, type: String, fill: JSONObject.() -> Unit) {
         val event = Events.build(type, fill)
@@ -114,7 +120,17 @@ class AgentDeviceAdminReceiver : DeviceAdminReceiver() {
 
         fun component(context: Context) = ComponentName(context, AgentDeviceAdminReceiver::class.java)
 
+        /**
+         * The admin component to use. A phone made Device Owner with this receiver, before
+         * [DeviceOwnerReceiver] existed, keeps it and cannot lock or wipe.
+         */
+        fun active(context: Context): ComponentName {
+            val owner = DeviceOwnerReceiver.component(context)
+            val dpm = context.getSystemService(DevicePolicyManager::class.java)
+            return if (dpm.isAdminActive(owner)) owner else component(context)
+        }
+
         fun isActive(context: Context): Boolean =
-            context.getSystemService(DevicePolicyManager::class.java).isAdminActive(component(context))
+            context.getSystemService(DevicePolicyManager::class.java).isAdminActive(active(context))
     }
 }

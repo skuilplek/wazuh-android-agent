@@ -22,7 +22,7 @@ class NetworkLogCollector(private val context: Context) {
     suspend fun collect(queue: EventQueue, batchToken: Long) {
         if (!DeviceOwner.isDeviceOwner(context)) return
         val dpm = context.getSystemService(DevicePolicyManager::class.java)
-        val events = runCatching { dpm.retrieveNetworkLogs(AgentDeviceAdminReceiver.component(context), batchToken) }
+        val events = runCatching { dpm.retrieveNetworkLogs(AgentDeviceAdminReceiver.active(context), batchToken) }
             .onFailure { AgentLog.warn("Network log retrieval failed: ${it.message}") }
             .getOrNull() ?: return
 

@@ -5,6 +5,7 @@ Review only the areas this agent actually has. Skip authentication flows and tam
 ## Storage
 
 - The agent key, enrollment password, and certificate pin live in `SecureStore` (`EncryptedSharedPreferences`, Keystore AES-256-GCM). A new secret in plain `SharedPreferences`, a file, or a log line is a finding.
+- The enrollment password is stored only until the phone is enrolled, never shown after it is stored, and only sent to the host it was saved with.
 - `allowBackup` stays false. `data_extraction_rules.xml` keeps excluding shared preferences, databases, and files from cloud backup and device transfer. Do not narrow those excludes.
 - The Room queue holds event JSON, which can include posture and network data. Do not log queue payloads, `AgentKey`, the enrollment password, or the raw AES key. `AgentLog` messages stay free of those values.
 - `androidx.security.crypto` is deprecated. Replacing it is a separate change with a migration of existing prefs. Do not swap it for plaintext storage in a review fix.
@@ -24,9 +25,9 @@ Review only the areas this agent actually has. Skip authentication flows and tam
 
 ## Platform
 
-- `AgentForegroundService` and `BootReceiver` stay `exported="false"`. `MainActivity` is the only exported launcher. `ProvisioningActivity` and `AgentDeviceAdminReceiver` stay exported only with `android.permission.BIND_DEVICE_ADMIN`.
+- `AgentForegroundService` and `BootReceiver` stay `exported="false"`. `MainActivity` is the only exported launcher. `ProvisioningActivity`, `AgentDeviceAdminReceiver` and `DeviceOwnerReceiver` stay exported only with `android.permission.BIND_DEVICE_ADMIN`.
 - A new `exported="true"` component without a signature or system permission is a finding. Pending intents stay `FLAG_IMMUTABLE`. The uninstall result in `DeviceCommands` is the exception: `PackageInstaller` writes the status into the intent, which an immutable PendingIntent drops. That intent is limited to the agent package and the receiver is not exported.
-- A new permission needs a collector or service behavior that requires it. `QUERY_ALL_PACKAGES` is the package inventory. Location is the Wi-Fi name. Exact-alarm and battery permissions are the background restart. Do not add SMS, contacts, microphone, camera, or overlay permissions.
+- A new permission needs a collector or service behavior that requires it. `QUERY_ALL_PACKAGES` is the package inventory. Location is the Wi-Fi name. Background location is `android-locate`, and the app never asks a personal phone for it. Exact-alarm and battery permissions are the background restart. Do not add SMS, contacts, microphone, camera, or overlay permissions.
 - `device_admin.xml` is covered by [invariants.md](invariants.md). Device Owner logging is enabled only from `DeviceOwner.enableLogging` while `isDeviceOwner` is true.
 
 ## Privacy

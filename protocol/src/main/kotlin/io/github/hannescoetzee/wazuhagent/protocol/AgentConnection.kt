@@ -23,6 +23,8 @@ class AgentConnection(
     private val listener: Listener = object : Listener {},
     private val connectTimeoutMs: Int = 10_000,
     private val ackTimeoutMs: Int = 30_000,
+    /** Share one instance between sessions, backed by a persistent store, or old messages can be replayed. */
+    private val received: ReceiverCounter = ReceiverCounter(InMemoryCounterStore()),
 ) : Closeable {
 
     interface Listener {
@@ -34,6 +36,8 @@ class AgentConnection(
         /** Active response payload after `#!-execd `, usually a JSON object. */
         fun onExec(payload: String) {}
         fun onUnhandled(text: String) {}
+        /** A message with an old counter was dropped. */
+        fun onReplayRejected() {}
     }
 
     private val codec = MessageCodec(key)
@@ -89,7 +93,9 @@ class AgentConnection(
             } catch (e: SocketTimeoutException) {
                 throw IOException("Timed out waiting for manager ack", e)
             } ?: throw IOException("Manager closed the connection without acknowledging startup")
-            val text = codec.decode(frame).text
+            val message = codec.decode(frame)
+            if (!received.accept(CounterValue(message.global, message.local))) throw ProtocolException(REPLAY_MESSAGE)
+            val text = message.text
             when {
                 text == Control.HEADER + Control.ACK -> {
                     lastAckAtMillis = System.currentTimeMillis()
@@ -121,13 +127,17 @@ class AgentConnection(
         try {
             while (true) {
                 val frame = TcpFraming.read(input) ?: break
-                val text = try {
-                    codec.decode(frame).text
+                val message = try {
+                    codec.decode(frame)
                 } catch (e: ProtocolException) {
                     listener.onUnhandled("undecodable frame: ${e.message}")
                     continue
                 }
-                handleMessage(text)
+                if (received.accept(CounterValue(message.global, message.local))) {
+                    handleMessage(message.text)
+                } else {
+                    listener.onReplayRejected()
+                }
             }
         } catch (e: Exception) {
             cause = e
@@ -194,5 +204,10 @@ class AgentConnection(
         isConnected = false
         runCatching { socket?.close() }
         output = null
+    }
+
+    companion object {
+        const val REPLAY_MESSAGE =
+            "Rejected an old manager message (replayed, or the manager was reset). If the manager was reinstalled or restored, re-enroll this phone"
     }
 }

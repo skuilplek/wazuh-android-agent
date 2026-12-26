@@ -4,7 +4,7 @@ These are current behavior. A review finding is a change that breaks one, or a f
 
 ## Device admin
 
-`device_admin.xml` uses only `watch-login`. The admin reports failed unlocks. It does not lock, wipe, reset the password, disable the camera, or set password rules. Reject any new `<uses-policies>` child. Organization policy (`DISALLOW_INSTALL_UNKNOWN_SOURCES`, automatic system updates, medium password complexity) stays off unless a QR extra or the Settings switch turns it on, and it applies only when the app is Device Owner.
+`device_admin.xml` uses only `watch-login`. The admin reports failed unlocks. It does not lock, wipe, reset the password, disable the camera, or set password rules. Reject any new `<uses-policies>` child there. `device_owner_admin.xml` (`DeviceOwnerReceiver`, hidden from the admin list) adds only `force-lock` and `wipe-data`, for `android-lock` and `android-wipe` on Device Owner phones. Organization policy (`DISALLOW_INSTALL_UNKNOWN_SOURCES`, automatic system updates, medium password complexity) stays off unless a QR extra or the Settings switch turns it on, and it applies only when the app is Device Owner.
 
 ## Process
 
@@ -19,6 +19,11 @@ These are current behavior. A review finding is a change that breaks one, or a f
 - The key stored at enrollment is what the session uses. Clearing the key stops the agent.
 - The pinned certificate SHA-256 from first enrollment is reused. Replacing the pin silently on every connect is a finding.
 - The agent version negotiated at enrollment is reused for the startup handshake.
+
+## Session
+
+- An event leaves the queue only when `DeliveryTracker` matches it to an acked keepalive, never after a write alone.
+- `ReceiverCounter` rejects manager messages with an old counter. It is shared between sessions and persisted per manager address and agent key.
 
 ## Events and rules
 

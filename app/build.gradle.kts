@@ -63,6 +63,7 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.core)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     implementation(libs.androidx.room.runtime)
@@ -74,7 +75,7 @@ dependencies {
 
     testImplementation(libs.junit)
     // The unit-test android.jar stubs org.json and throws. This jar is the real parser.
-    testImplementation("org.json:json:20240303")
+    testImplementation(libs.json)
 }
 
 tasks.withType<Test>().configureEach {

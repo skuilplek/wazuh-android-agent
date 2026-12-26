@@ -13,6 +13,7 @@ import io.github.hannescoetzee.wazuhagent.service.AgentForegroundService
 import io.github.hannescoetzee.wazuhagent.service.AgentState
 import io.github.hannescoetzee.wazuhagent.service.Enroller
 import io.github.hannescoetzee.wazuhagent.storage.ManagerConfig
+import io.github.hannescoetzee.wazuhagent.storage.enrollmentPassword
 import io.github.hannescoetzee.wazuhagent.storage.validatedManagerConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,7 +58,11 @@ data class UiState(
     val agentEnabled: Boolean = false,
     val orgPolicy: Boolean = false,
     val loaded: Boolean = false,
-)
+    /** Host with a password stored for a later enrollment. The password itself is never shown. */
+    val savedPasswordHost: String? = null,
+) {
+    val hasSavedPassword: Boolean get() = form.host.trim().equals(savedPasswordHost, ignoreCase = true)
+}
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val store = application.app.store
@@ -83,6 +88,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     agentEnabled = loaded.agentEnabled,
                     orgPolicy = loaded.orgPolicy,
                     loaded = true,
+                    savedPasswordHost = loaded.config.passwordHost(),
                 )
             }
         }
@@ -95,12 +101,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(busy = true, message = "Enrolling with ${config.host}:${config.enrollPort}…", isError = false) }
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { Enroller.enroll(getApplication(), config) }
+                runCatching {
+                    Enroller.enroll(getApplication(), config.copy(password = enrollmentPassword(config.host, config.password, store.config)))
+                }
             }
             result.onSuccess { enrolled ->
                 _ui.update {
                     it.copy(
                         busy = false,
+                        form = it.form.copy(password = ""),
+                        savedPasswordHost = null,
                         enrollment = enrollmentInfo(),
                         agentEnabled = true,
                         message = "Enrolled as agent ${enrolled.key.id}. Agent started.",
@@ -116,8 +126,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun saveSettings() {
         val config = validatedConfig() ?: return
         viewModelScope.launch(Dispatchers.IO) {
-            store.config = config
-            _ui.update { it.copy(message = "Settings saved. Restart the agent to apply.", isError = false) }
+            store.config = config.copy(password = enrollmentPassword(config.host, config.password, store.config))
+            val passwordHost = store.config.passwordHost()
+            _ui.update {
+                it.copy(
+                    // Once stored it is not shown again. An enrolled phone does not store it.
+                    form = if (passwordHost != null) it.form.copy(password = "") else it.form,
+                    savedPasswordHost = passwordHost,
+                    message = "Settings saved. Restart the agent to apply.",
+                    isError = false,
+                )
+            }
+        }
+    }
+
+    fun clearSavedPassword() {
+        viewModelScope.launch(Dispatchers.IO) {
+            store.config = store.config?.copy(password = "")
+            _ui.update { it.copy(savedPasswordHost = null) }
         }
     }
 
@@ -173,7 +199,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             showError(e.message ?: "Invalid settings")
             return null
         }
-        _ui.update { it.copy(form = config.toForm()) }
+        _ui.update { it.copy(form = config.toForm().copy(password = config.password)) }
         return config
     }
 
@@ -181,11 +207,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         EnrollmentInfo(it.id, it.name, store.agentVersion, store.pinnedCertSha256)
     }
 
+    private fun ManagerConfig?.passwordHost(): String? = this?.host?.takeIf { password.isNotEmpty() }
+
+    /** Without the password, so a stored one cannot be revealed on the settings screen. */
     private fun ManagerConfig.toForm() = SetupForm(
         host = host,
         enrollPort = enrollPort.toString(),
         port = port.toString(),
-        password = password,
         agentName = agentName,
         groups = groups,
         keepaliveSeconds = keepaliveSeconds.toString(),

@@ -13,7 +13,11 @@ import kotlinx.coroutines.SupervisorJob
 
 class WazuhAgentApp : Application() {
     val store: SecureStore by lazy { SecureStore(this) }
-    val queue: EventQueue by lazy { EventQueue(EventDatabase.create(this).events()) }
+    val queue: EventQueue by lazy {
+        EventQueue(EventDatabase.create(this).events()) { total ->
+            AgentLog.warn("Event queue is full. Dropped the $total oldest events since the app started")
+        }
+    }
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override fun onCreate() {

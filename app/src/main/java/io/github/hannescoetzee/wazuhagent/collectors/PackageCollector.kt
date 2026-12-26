@@ -96,16 +96,17 @@ class PackageCollector(private val context: Context, private val queue: EventQue
     }
 
     private suspend fun onChanged(packageName: String, action: String) = lock.withLock {
-        val snapshot = loadSnapshot().orEmpty().toMutableMap()
-        if (action == "removed") {
-            val known = snapshot.remove(packageName)
+        val snapshot = loadSnapshot()
+        val known = snapshot?.get(packageName)
+        val current = if (action == "removed") {
             queue.enqueue(packageEvent("removed", known?.let { removedDescription(packageName, it) } ?: JSONObject().put("package", packageName)))
+            null
         } else {
             val info = packageInfo(packageName) ?: return@withLock
-            queue.enqueue(packageEvent(action, describe(info, hashApk = true), previous = snapshot[packageName]))
-            snapshot[packageName] = Known(versionCode(info), info.lastUpdateTime, label(info), info.versionName.orEmpty(), installerOf(packageName).orEmpty())
+            queue.enqueue(packageEvent(action, describe(info, hashApk = true), previous = known))
+            Known(versionCode(info), info.lastUpdateTime, label(info), info.versionName.orEmpty(), installerOf(packageName).orEmpty())
         }
-        writeSnapshot(snapshot)
+        updatedSnapshot(snapshot, packageName, current)?.let { writeSnapshot(it) }
     }
 
     private fun packageEvent(action: String, details: JSONObject, missedWhileOffline: Boolean = false, previous: Known? = null) =
@@ -279,6 +280,17 @@ class PackageCollector(private val context: Context, private val queue: EventQue
         /** Shared by the service's receiver and the periodic worker, which run in the same process. */
         val lock = Mutex()
     }
+}
+
+/**
+ * [snapshot] with one app changed, or removed when [current] is null. Without a snapshot it stays
+ * absent: the first inventory has not run yet, and a snapshot holding only this app would make it
+ * report every other app as newly installed.
+ */
+internal fun <T : Any> updatedSnapshot(snapshot: Map<String, T>?, packageName: String, current: T?): Map<String, T>? = when {
+    snapshot == null -> null
+    current == null -> snapshot - packageName
+    else -> snapshot + (packageName to current)
 }
 
 enum class InstallerType(val id: String, val sideloaded: Boolean) {

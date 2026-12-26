@@ -37,7 +37,7 @@ object OrgPolicy {
 
     private fun apply(context: Context, enabled: Boolean) {
         val dpm = context.getSystemService(DevicePolicyManager::class.java)
-        val admin = AgentDeviceAdminReceiver.component(context)
+        val admin = AgentDeviceAdminReceiver.active(context)
         if (enabled) {
             dpm.addUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES)
             dpm.setSystemUpdatePolicy(admin, android.app.admin.SystemUpdatePolicy.createAutomaticInstallPolicy())

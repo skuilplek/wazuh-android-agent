@@ -22,7 +22,9 @@ import io.github.hannescoetzee.wazuhagent.collectors.AgentLog
 import io.github.hannescoetzee.wazuhagent.collectors.CollectorManager
 import io.github.hannescoetzee.wazuhagent.protocol.AgentConnection
 import io.github.hannescoetzee.wazuhagent.protocol.AgentIdentity
+import io.github.hannescoetzee.wazuhagent.protocol.DeliveryTracker
 import io.github.hannescoetzee.wazuhagent.protocol.ProtocolException
+import io.github.hannescoetzee.wazuhagent.protocol.ReceiverCounter
 import io.github.hannescoetzee.wazuhagent.protocol.SenderCounter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -82,7 +84,7 @@ class AgentForegroundService : Service() {
             return START_NOT_STICKY
         }
         if (!app.store.agentEnabled || app.store.agentKey == null || app.store.config == null) {
-            AgentState.set(ConnectionState.STOPPED, if (app.store.agentKey == null) "Not enrolled" else "Stopped")
+            AgentState.stopped(if (app.store.agentKey == null) "Not enrolled" else "Stopped")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -93,7 +95,8 @@ class AgentForegroundService : Service() {
         if (loop?.isActive != true) {
             collectors = CollectorManager(this, app.queue, onNetworkAvailable = { reconnectNow.trySend(Unit) })
                 .also { it.start() }
-            loop = scope.launch { runLoop() }
+            val run = AgentState.startRun()
+            loop = scope.launch { runLoop(run) }
         }
         return START_STICKY
     }
@@ -150,21 +153,29 @@ class AgentForegroundService : Service() {
         wifiLock = null
     }
 
-    private suspend fun runLoop() {
+    private suspend fun runLoop(run: AgentState.Run) {
         var backoffMs = INITIAL_BACKOFF_MS
         AgentLog.info("Agent service started")
         val counter = SenderCounter(app.store.counterStore)
+        var received: Pair<String, ReceiverCounter>? = null
         while (scope.isActive) {
             val store = app.store
             val key = store.agentKey
             val config = store.config
             if (key == null || config == null) {
-                AgentState.set(ConnectionState.STOPPED, "Not enrolled")
+                run.set(ConnectionState.STOPPED, "Not enrolled")
                 stopSelf()
                 return
             }
             val version = store.agentVersion ?: AgentIdentity.DEFAULT_AGENT_VERSION
+            // Each manager numbers its own messages, and a new key makes recorded ones worthless,
+            // so another address or enrollment starts a new counter.
+            val peer = "${config.host}:${config.port} ${key.id} ${key.key}"
+            val receiver = received?.takeIf { it.first == peer }?.second
+                ?: ReceiverCounter(store.receiverCounterStore(peer)).also { received = peer to it }
             val disconnected = CompletableDeferred<Throwable?>()
+            val tracker = DeliveryTracker()
+            val confirmed = Channel<List<Long>>(Channel.UNLIMITED)
             val conn = AgentConnection(
                 host = config.host,
                 port = config.port,
@@ -172,7 +183,12 @@ class AgentForegroundService : Service() {
                 counter = counter,
                 identity = DeviceInfo.identity(version),
                 listener = object : AgentConnection.Listener {
-                    override fun onAck() = AgentState.acked(System.currentTimeMillis())
+                    override fun onAck() {
+                        AgentState.acked(System.currentTimeMillis())
+                        val ids = tracker.acked()
+                        if (ids.isNotEmpty()) confirmed.trySend(ids)
+                    }
+                    override fun onReplayRejected() = AgentLog.warn(AgentConnection.REPLAY_MESSAGE)
                     override fun onDisconnected(cause: Throwable?) {
                         disconnected.complete(cause)
                     }
@@ -194,32 +210,42 @@ class AgentForegroundService : Service() {
                         }
                     }
                 },
+                received = receiver,
             )
 
-            AgentState.set(ConnectionState.CONNECTING, "${config.host}:${config.port}")
+            run.set(ConnectionState.CONNECTING, "${config.host}:${config.port}")
             try {
-                conn.connect()
+                // Set first, so Stop also closes a connection that is still being made.
                 connection = conn
+                conn.connect()
                 backoffMs = INITIAL_BACKOFF_MS
-                AgentState.set(ConnectionState.CONNECTED, "Agent ${key.id}")
+                run.set(ConnectionState.CONNECTED, "Agent ${key.id}")
                 coroutineScope {
                     val intervalMs = config.keepaliveSeconds * 1000L
-                    val keepalive = launch { keepaliveLoop(conn, intervalMs) }
-                    val drain = launch { drainLoop(conn) }
+                    val confirmRequests = Channel<Unit>(Channel.CONFLATED)
+                    val keepalive = launch { keepaliveLoop(conn, intervalMs, tracker, confirmRequests) }
+                    val drain = launch { drainLoop(conn, tracker, confirmRequests) }
+                    val confirm = launch {
+                        for (ids in confirmed) {
+                            app.queue.remove(ids)
+                            AgentState.sent(ids.size)
+                        }
+                    }
                     val watchdog = launch { ackWatchdog(conn, intervalMs, disconnected) }
                     val cause = disconnected.await()
                     keepalive.cancel()
                     drain.cancel()
+                    confirm.cancel()
                     watchdog.cancel()
                     if (cause != null) throw cause
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: ProtocolException) {
-                AgentState.set(ConnectionState.WAITING_RETRY, e.message ?: "Protocol error")
+                run.set(ConnectionState.WAITING_RETRY, e.message ?: "Protocol error")
                 AgentLog.warn("Manager connection failed: ${e.message}")
             } catch (e: Exception) {
-                AgentState.set(ConnectionState.WAITING_RETRY, e.message ?: e.javaClass.simpleName)
+                run.set(ConnectionState.WAITING_RETRY, e.message ?: e.javaClass.simpleName)
             } finally {
                 connection = null
                 withContext(NonCancellable + Dispatchers.IO) { conn.close() }
@@ -231,11 +257,24 @@ class AgentForegroundService : Service() {
         }
     }
 
-    private suspend fun keepaliveLoop(conn: AgentConnection, intervalMs: Long) {
+    /**
+     * Sends a keepalive every [intervalMs], and sooner when events were sent, because only its
+     * ack confirms them.
+     */
+    private suspend fun keepaliveLoop(
+        conn: AgentConnection,
+        intervalMs: Long,
+        tracker: DeliveryTracker,
+        confirmRequests: Channel<Unit>,
+    ) {
         val labels = DeviceInfo.labels()
         while (true) {
+            tracker.keepaliveSending()
             conn.sendKeepalive(labels, app.store.mergedSum)
-            delay(intervalMs)
+            delay(MIN_KEEPALIVE_MS)
+            withTimeoutOrNull(intervalMs - MIN_KEEPALIVE_MS) {
+                while (!tracker.needsKeepalive()) confirmRequests.receive()
+            }
         }
     }
 
@@ -255,20 +294,30 @@ class AgentForegroundService : Service() {
         }
     }
 
-    private suspend fun drainLoop(conn: AgentConnection) {
+    /**
+     * Events stay in the queue until they are confirmed. Those that are not when the session
+     * ends are sent again in the next one, so the manager can receive an event twice.
+     */
+    private suspend fun drainLoop(conn: AgentConnection, tracker: DeliveryTracker, confirmRequests: Channel<Unit>) {
         val queue = app.queue
+        var lastSentId = 0L
         while (true) {
-            val batch = queue.oldest(BATCH_SIZE)
+            if (tracker.unconfirmed() >= MAX_UNCONFIRMED) {
+                delay(UNCONFIRMED_POLL_MS)
+                continue
+            }
+            val batch = queue.after(lastSentId, BATCH_SIZE)
             if (batch.isEmpty()) {
                 queue.awaitNew(IDLE_POLL_MS)
                 continue
             }
             for (event in batch) {
                 conn.sendEvent(event.location, event.message)
+                tracker.sent(event.id)
+                lastSentId = event.id
                 delay(SEND_SPACING_MS)
             }
-            queue.remove(batch)
-            AgentState.sent(batch.size)
+            confirmRequests.trySend(Unit)
         }
     }
 
@@ -290,7 +339,7 @@ class AgentForegroundService : Service() {
             flushScope.cancel()
             releaseLocks()
             scope.cancel()
-            AgentState.set(ConnectionState.STOPPED)
+            AgentState.stopped()
             super.onDestroy()
         }
     }
@@ -312,6 +361,11 @@ class AgentForegroundService : Service() {
         private const val ACK_GRACE_MS = 30_000L
         private const val WATCHDOG_TICK_MS = 10_000L
         private const val BATCH_SIZE = 100
+        /** Shortest time between keepalives. Also the lowest interval the settings accept. */
+        private const val MIN_KEEPALIVE_MS = 10_000L
+        /** Upper bound on what is sent again after a lost connection. */
+        private const val MAX_UNCONFIRMED = 2_000
+        private const val UNCONFIRMED_POLL_MS = 1_000L
         private const val IDLE_POLL_MS = 30_000L
         /** Keeps bursts (e.g. the first package inventory) well under the manager's EPS limits. */
         private const val SEND_SPACING_MS = 10L

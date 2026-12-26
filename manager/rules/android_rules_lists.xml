@@ -32,7 +32,7 @@
 
   <!-- Signer digest, lowercase hex. A repackaged app keeps its certificate when the package name changes.
        signer_sha256 is the current certificate, or the first when several sign the APK.
-       custom-android-intel checks every digest in the signers array. -->
+       Threat-intel feeds index files, not certificates, so this list is the only signer check. -->
   <rule id="100293" level="12">
     <if_sid>100230, 100231, 100232, 100234</if_sid>
     <field name="android.action" type="pcre2">^(installed|updated)$</field>

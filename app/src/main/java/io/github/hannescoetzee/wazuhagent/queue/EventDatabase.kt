@@ -27,8 +27,8 @@ interface EventDao {
     @Insert
     fun insertBlocking(event: QueuedEvent): Long
 
-    @Query("SELECT * FROM events ORDER BY id ASC LIMIT :limit")
-    suspend fun oldest(limit: Int): List<QueuedEvent>
+    @Query("SELECT * FROM events WHERE id > :afterId ORDER BY id ASC LIMIT :limit")
+    suspend fun after(afterId: Long, limit: Int): List<QueuedEvent>
 
     @Query("DELETE FROM events WHERE id IN (:ids)")
     suspend fun delete(ids: List<Long>)
@@ -37,7 +37,7 @@ interface EventDao {
     fun observeCount(): Flow<Int>
 
     @Query("DELETE FROM events WHERE id NOT IN (SELECT id FROM events ORDER BY id DESC LIMIT :keep)")
-    suspend fun trimTo(keep: Int)
+    suspend fun trimTo(keep: Int): Int
 
     @Query("DELETE FROM events")
     suspend fun clear()
