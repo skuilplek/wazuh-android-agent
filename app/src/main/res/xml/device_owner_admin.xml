@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Device Owner phones only. Android refuses lockNow() and wipeDevice() without these policies, even
+  for a Device Owner. Hidden from the device admin list, so a personal phone is never offered it.
+-->
+<device-admin xmlns:android="http://schemas.android.com/apk/res/android" android:visible="false">
+    <uses-policies>
+        <watch-login />
+        <force-lock />
+        <wipe-data />
+    </uses-policies>
+</device-admin>

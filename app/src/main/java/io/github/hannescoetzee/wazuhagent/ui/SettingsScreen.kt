@@ -1,7 +1,11 @@
 package io.github.hannescoetzee.wazuhagent.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -22,33 +27,51 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hannescoetzee.wazuhagent.DeviceInfo
 import io.github.hannescoetzee.wazuhagent.collectors.Capabilities
 import io.github.hannescoetzee.wazuhagent.collectors.Capability
+import io.github.hannescoetzee.wazuhagent.collectors.PostureWorker
+import io.github.hannescoetzee.wazuhagent.deep.DeepMethod
+import io.github.hannescoetzee.wazuhagent.deep.DeepMonitor
+import io.github.hannescoetzee.wazuhagent.deep.ShizukuReader
+import io.github.hannescoetzee.wazuhagent.export.LogExport
 import io.github.hannescoetzee.wazuhagent.ui.components.ScreenHeader
 import io.github.hannescoetzee.wazuhagent.ui.components.SectionCard
+import io.github.hannescoetzee.wazuhagent.ui.components.relativeTime
+import io.github.hannescoetzee.wazuhagent.ui.components.rememberNow
 import io.github.hannescoetzee.wazuhagent.ui.theme.WazuhThemeColors
+import kotlinx.coroutines.delay
 
 private val DEVICE_OWNER_CAPABILITIES = listOf(
     Capabilities.DEVICE_OWNER,
@@ -65,6 +88,9 @@ fun SettingsScreen(
     onEnroll: () -> Unit,
     onSave: () -> Unit,
     onForget: () -> Unit,
+    onClearPassword: () -> Unit,
+    onOrgPolicy: (Boolean) -> Unit,
+    onExport: (Uri) -> Unit,
 ) {
     val byName = capabilities.associateBy { it.name }
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
@@ -73,7 +99,7 @@ fun SettingsScreen(
             Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            ManagerCard(ui, onFormChange, onEnroll, onSave)
+            ManagerCard(ui, onFormChange, onEnroll, onSave, onClearPassword)
             ui.enrollment?.let { EnrollmentCard(it, onForget) }
 
             SectionCard(title = "Permissions") {
@@ -93,7 +119,30 @@ fun SettingsScreen(
                     if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     PermissionRow(capability, onRequest = null)
                 }
+                if (byName[Capabilities.DEVICE_OWNER]?.available == true) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Organization policy", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Block sideloading, install system updates automatically, and require a medium screen lock.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(
+                            checked = ui.orgPolicy,
+                            onCheckedChange = onOrgPolicy,
+                            modifier = Modifier.semantics { contentDescription = "Organization policy" },
+                        )
+                    }
+                }
             }
+
+            DeepCard()
+
+            ExportCard(onExport)
 
             Text(
                 "Wazuh Android Agent ${DeviceInfo.appVersion}",
@@ -107,14 +156,100 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun DeepCard() {
+    val context = LocalContext.current
+    val status by DeepMonitor.status.collectAsStateWithLifecycle()
+    var method by remember { mutableStateOf(DeepMonitor.method(context)) }
+    val now by rememberNow(5_000)
+    val choose = { choice: DeepMethod ->
+        DeepMonitor.setMethod(context, choice)
+        method = choice
+        when (choice) {
+            DeepMethod.OFF -> Unit
+            DeepMethod.PERMISSION, DeepMethod.ROOT -> PostureWorker.checkDeepNow(context)
+            DeepMethod.SHIZUKU -> ShizukuReader.requestAccess { PostureWorker.checkDeepNow(context) }
+        }
+    }
+    SectionCard(title = "Deep monitoring") {
+        Text(
+            "Reports apps that use the microphone, camera, location, clipboard or screen while they are not open, " +
+                "and special access. Root and Shizuku also find open ports and unusual programs. Android hides all this, " +
+                "so choose how the agent may read it. Checked about every 15 minutes.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DeepMethod.entries.forEach { FilterChip(selected = method == it, onClick = { choose(it) }, label = { Text(it.label) }) }
+        }
+        if (method != DeepMethod.OFF) {
+            val problem = status.problem
+            val lastCheck = status.lastCheck
+            Text(
+                problem ?: if (lastCheck == null) "Checking" else "Working. Last check ${relativeTime(now, lastCheck)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            )
+            if (method == DeepMethod.PERMISSION && problem != null && !DeepMonitor.permissionGranted(context)) {
+                GrantCommand(context.packageName, onGranted = { choose(DeepMethod.PERMISSION) })
+            } else if (problem != null) {
+                OutlinedButton(onClick = { choose(method) }) { Text("Try again") }
+            }
+        }
+    }
+}
+
+/** Shown until the command was run. It is run on a computer, so nothing tells this screen; it looks every few seconds. */
+@Composable
+private fun GrantCommand(packageName: String, onGranted: () -> Unit) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val command = DeepMonitor.grantCommand(packageName)
+    LaunchedEffect(Unit) {
+        while (!DeepMonitor.permissionGranted(context)) delay(2_000)
+        onGranted()
+    }
+    Text(
+        "Turn on USB debugging, connect the phone to a computer with ADB, and run this command once. " +
+            "It lets the agent read Android's system reports and which apps are used. It keeps working after a restart, " +
+            "until the agent is uninstalled. Turn USB debugging off again afterwards.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    SelectionContainer {
+        Text(command, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+    }
+    OutlinedButton(onClick = { clipboard.setText(AnnotatedString(command)) }) { Text("Copy command") }
+}
+
+@Composable
+private fun ExportCard(onExport: (Uri) -> Unit) {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { it?.let(onExport) }
+    SectionCard(title = "Export logs") {
+        Text(
+            "Saves the events, apps, recorded domains and traffic as CSV files in one ZIP. " +
+                "It is not encrypted and shows a lot about how this phone is used, so choose who gets it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(
+            onClick = { runCatching { picker.launch(LogExport.fileName()) } },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Export") }
+    }
+}
+
+@Composable
 private fun ManagerCard(
     ui: UiState,
     onFormChange: ((SetupForm) -> SetupForm) -> Unit,
     onEnroll: () -> Unit,
     onSave: () -> Unit,
+    onClearPassword: () -> Unit,
 ) {
     val form = ui.form
-    var showPassword by rememberSaveable { mutableStateOf(false) }
+    // Hidden again once the field is emptied, for example after enrolling.
+    var showPassword by rememberSaveable(form.password.isEmpty()) { mutableStateOf(false) }
+    val usesSavedPassword = form.password.isEmpty() && ui.hasSavedPassword
     SectionCard(title = "Manager connection") {
         if (ui.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         OutlinedTextField(
@@ -142,7 +277,14 @@ private fun ManagerCard(
             trailingIcon = {
                 if (form.password.isNotEmpty()) {
                     TextButton(onClick = { showPassword = !showPassword }) { Text(if (showPassword) "Hide" else "Show") }
+                } else if (usesSavedPassword) {
+                    TextButton(onClick = onClearPassword) { Text("Clear") }
                 }
+            },
+            supportingText = if (usesSavedPassword) {
+                { Text("A saved password is used. It is deleted after enrollment.") }
+            } else {
+                null
             },
             modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),

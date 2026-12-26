@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import io.github.hannescoetzee.wazuhagent.queue.Delivery
 import io.github.hannescoetzee.wazuhagent.ui.theme.WazuhThemeColors
 
 @Composable
@@ -41,11 +42,11 @@ fun StatusPill(
 }
 
 @Composable
-fun SentBadge(sent: Boolean, modifier: Modifier = Modifier) {
+fun DeliveryBadge(delivery: Delivery, modifier: Modifier = Modifier) {
     val status = WazuhThemeColors.status
-    if (sent) {
-        StatusPill("Sent", status.success, status.successContainer, modifier, compact = true)
-    } else {
-        StatusPill("Queued", status.neutral, status.neutralContainer, modifier, compact = true)
+    when (delivery) {
+        Delivery.SENT -> StatusPill("Sent", status.success, status.successContainer, modifier, compact = true)
+        Delivery.QUEUED -> StatusPill("Queued", status.neutral, status.neutralContainer, modifier, compact = true)
+        Delivery.NOT_SENT -> StatusPill("Not sent", status.warning, status.warningContainer, modifier, compact = true)
     }
 }

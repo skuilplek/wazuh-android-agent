@@ -46,7 +46,7 @@
     <section class="hero">
       <div class="wrap hero-grid">
         <div>
-          <p class="kicker">Android agent · 0.3.0</p>
+          <p class="kicker">Android agent · 1.0.0</p>
           <h1>A Wazuh agent for phones that are not rooted.</h1>
           <p class="lede">A native Kotlin app. It enrolls with a Wazuh manager through <code>wazuh-authd</code>, then speaks the regular agent protocol to <code>wazuh-remoted</code>, so the phone shows up in the dashboard as a normal active agent.</p>
           <p class="lede">Enrollment and the message codec live in <code>protocol/</code>. The phone app, collectors, and queue live in <code>app/</code>.</p>
@@ -101,8 +101,24 @@
               <p>Installs, updates, and removals, with the installer, a sideload flag, and granted dangerous permissions. The first run after enrollment sends a full inventory.</p>
             </li>
             <li>
+              <h3>Permissions</h3>
+              <p>An app that gains or loses a dangerous permission, and apps with a risky combination of access, such as a sideloaded app that can control the screen or read messages.</p>
+            </li>
+            <li>
               <h3>Network</h3>
               <p>Changes in transport, VPN, addresses, DNS, and Wi-Fi security. The Wi-Fi name is included only if you grant location permission.</p>
+            </li>
+            <li>
+              <h3>Uploads and domains</h3>
+              <p>With Usage Access, an app that sends an unusual amount while it is not on screen. If you turn it on, also which app looks up which domain. Domains stay on the phone unless you choose to send them.</p>
+            </li>
+            <li>
+              <h3>App control</h3>
+              <p>On a Device Owner phone, suspend, hide, or uninstall an app from the manager or from the app itself. The phone cannot undo what the manager did, and the manager is told about every change made on the phone.</p>
+            </li>
+            <li>
+              <h3>Deep monitoring</h3>
+              <p>Off by default, and needs a one-time ADB command, root, or the Shizuku app. Apps that use the microphone, camera, location, clipboard, or screen in the background. Root and Shizuku also find open ports and unusual programs.</p>
             </li>
             <li>
               <h3>Failed unlocks</h3>
@@ -128,7 +144,7 @@
         <p class="spec-no">02</p>
         <div>
           <h2>Offline queue</h2>
-          <p>Events wait in a local database while the phone is offline. The Events tab lists the last 500 events since the app started, whether each was sent yet, and the full JSON on tap. It has search, a filter per event type, and a pause button.</p>
+          <p>Events wait in a local database while the phone is offline. The Events tab keeps the last 30 days on the phone, in plain words, with whether each event was sent and the full JSON on tap. It has search, a filter per event type, and a pause button.</p>
           <p>The phone keeps a regular agent session. When keepalives stop, the manager marks it disconnected and raises rule 504, after the manager’s disconnection time (10 minutes by default).</p>
         </div>
       </section>
@@ -138,7 +154,7 @@
         <div>
           <h2>What it cannot see</h2>
           <p>Without root, the agent cannot read the system logcat, monitor system file integrity, or see other apps’ data. Security log and network log events need Device Owner mode, which needs a factory-reset phone. Failed unlocks are reported only while the agent’s device admin is on.</p>
-          <p>Remote upgrades (WPK), active response, and remote configuration queries are not supported. Some OEM builds kill background services even with the battery exemption. On those phones, also allow-list the app in the vendor’s battery settings.</p>
+          <p>Remote upgrades (WPK) and remote configuration queries are not supported. A Device Owner phone can run a fixed set of containment commands from the manager. Some OEM builds kill background services even with the battery exemption. On those phones, also allow-list the app in the vendor’s battery settings.</p>
           <p class="next">
             <span>Next</span>
             <a href="install.html">Install on a phone</a>
@@ -149,7 +165,7 @@
   </main>
   <footer class="site-footer">
     <div class="wrap foot">
-      <p>Android agent · version 0.3.0</p>
+      <p>Android agent · version 1.0.0</p>
       <a href="https://github.com/skuilplek/wazuh-android-agent">github.com/skuilplek/wazuh-android-agent</a>
     </div>
   </footer>

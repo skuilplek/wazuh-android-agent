@@ -7,10 +7,16 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.github.hannescoetzee.wazuhagent.app
+import io.github.hannescoetzee.wazuhagent.deep.DeepCollector
+import io.github.hannescoetzee.wazuhagent.deep.DeepMonitor
 import io.github.hannescoetzee.wazuhagent.service.AgentForegroundService
+import io.github.hannescoetzee.wazuhagent.traffic.UploadCollector
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.cancellation.CancellationException
 
-/** Periodic posture and package checks; runs even when Android has paused the service. */
+/** Periodic posture, package, permission, process, upload and deep checks; runs even when Android has paused the service. */
 class PostureWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext.app
@@ -26,9 +32,14 @@ class PostureWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         return runCatching {
             PostureCollector(applicationContext).collectAndReport(app.queue)
             PackageCollector(applicationContext, app.queue).reconcile()
+            PermissionCollector(applicationContext).collectAndReport(app.queue)
+            ProcessCollector(applicationContext).collectAndReport(app.queue)
+            UploadCollector(applicationContext).collectAndReport(app.queue)
+            DeepCollector(applicationContext).collectAndReport(app.queue)
             Result.success()
-        }.getOrElse {
-            AgentLog.error("Periodic collection failed", it)
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            AgentLog.error("Periodic collection failed", error)
             Result.retry()
         }
     }
@@ -39,6 +50,16 @@ class PostureWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         fun schedule(context: Context) {
             val request = PeriodicWorkRequestBuilder<PostureWorker>(15, TimeUnit.MINUTES).build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+        }
+
+        /** For the Settings screen, right after the choice. Without an enrollment it only shows whether the read works. */
+        fun checkDeepNow(context: Context) {
+            val app = context.app
+            app.appScope.launch(Dispatchers.IO) {
+                runCatching {
+                    if (app.store.agentKey != null) DeepCollector(app).collectAndReport(app.queue) else DeepMonitor.read(app)
+                }.onFailure { if (it is CancellationException) throw it else AgentLog.error("Deep monitoring failed", it) }
+            }
         }
 
         fun cancel(context: Context) = WorkManager.getInstance(context).cancelUniqueWork(NAME)

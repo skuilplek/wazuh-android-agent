@@ -6,8 +6,13 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import io.github.hannescoetzee.wazuhagent.admin.DeviceCommands
 import io.github.hannescoetzee.wazuhagent.admin.DeviceOwner
+import io.github.hannescoetzee.wazuhagent.admin.OrgPolicy
+import io.github.hannescoetzee.wazuhagent.deep.DeepCollector
+import io.github.hannescoetzee.wazuhagent.dns.DnsRecording
 import io.github.hannescoetzee.wazuhagent.queue.EventQueue
+import io.github.hannescoetzee.wazuhagent.traffic.UploadCollector
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -15,6 +20,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.coroutines.cancellation.CancellationException
 
 /** Starts and stops all collectors together with the agent service. */
 class CollectorManager(
@@ -26,6 +32,7 @@ class CollectorManager(
     private val packages = PackageCollector(context, queue)
     private val network = NetworkCollector(context, queue, onNetworkAvailable)
     private val posture = PostureCollector(context)
+    private val permissions = PermissionCollector(context)
     private var postureJob: Job? = null
 
     /** Reports debugging and accessibility changes right away instead of on the next periodic run. */
@@ -41,13 +48,19 @@ class CollectorManager(
         }
         PostureWorker.schedule(context)
         DeviceOwner.enableLogging(context)
+        DeviceCommands.restoreLocate(context)
+        DnsRecording.startIfEnabled(context)
+        OrgPolicy.applyIfEnabled(context)
+        scope.launch { Heartbeat(context).run(queue) }
         scope.launch {
-            runCatching { posture.collectAndReport(queue) }
-                .onFailure { AgentLog.error("Posture collection failed", it) }
-            runCatching { packages.reconcile() }
-                .onFailure { AgentLog.error("Package reconcile failed", it) }
+            runCatching { posture.collectAndReport(queue) }.logUnlessCancelled("Posture collection failed")
+            runCatching { packages.reconcile() }.logUnlessCancelled("Package reconcile failed")
+            runCatching { permissions.collectAndReport(queue) }.logUnlessCancelled("Permission collection failed")
+            runCatching { ProcessCollector(context).collectAndReport(queue) }.logUnlessCancelled("Process collection failed")
+            runCatching { UploadCollector(context).collectAndReport(queue) }.logUnlessCancelled("Upload check failed")
+            runCatching { DeepCollector(context).collectAndReport(queue) }.logUnlessCancelled("Deep monitoring failed")
             runCatching { SecurityLogCollector(context).collectPreReboot(queue) }
-                .onFailure { AgentLog.error("Pre-reboot security log collection failed", it) }
+                .logUnlessCancelled("Pre-reboot security log collection failed")
         }
     }
 
@@ -62,9 +75,15 @@ class CollectorManager(
         postureJob?.cancel()
         postureJob = scope.launch {
             delay(SETTINGS_SETTLE_MS)
-            runCatching { posture.collectAndReport(queue) }
-                .onFailure { AgentLog.error("Posture collection failed", it) }
+            runCatching { posture.collectAndReport(queue) }.logUnlessCancelled("Posture collection failed")
+            runCatching { permissions.collectAndReport(queue) }.logUnlessCancelled("Permission collection failed")
         }
+    }
+
+    private fun <T> Result<T>.logUnlessCancelled(message: String) {
+        val error = exceptionOrNull() ?: return
+        if (error is CancellationException) throw error
+        AgentLog.error(message, error)
     }
 
     companion object {
@@ -80,7 +99,10 @@ class CollectorManager(
 
         /** A new agent id on the manager should get a fresh inventory and first posture report. */
         fun resetState(context: Context) {
-            listOf("posture_state", "package_state", "network_state").forEach {
+            listOf(
+                "posture_state", "package_state", "network_state", "process_state",
+                PermissionCollector.PREFS, UploadCollector.PREFS, DeepCollector.PREFS, Heartbeat.PREFS,
+            ).forEach {
                 context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit()
             }
         }

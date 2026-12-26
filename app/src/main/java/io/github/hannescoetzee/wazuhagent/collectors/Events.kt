@@ -21,4 +21,9 @@ object Events {
     }
 
     fun array(values: Collection<String>): JSONArray = JSONArray().apply { values.forEach { put(it) } }
+
+    /** Local time with its offset, as in `event_time`. */
+    fun iso(millis: Long): String =
+        OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(millis), java.time.ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME)
 }

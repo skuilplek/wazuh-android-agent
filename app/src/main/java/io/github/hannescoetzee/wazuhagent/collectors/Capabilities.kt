@@ -2,6 +2,7 @@ package io.github.hannescoetzee.wazuhagent.collectors
 
 import android.Manifest
 import android.app.AlarmManager
+import android.app.AppOpsManager
 import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.pm.PackageManager
@@ -10,6 +11,8 @@ import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import io.github.hannescoetzee.wazuhagent.admin.AgentDeviceAdminReceiver
 import io.github.hannescoetzee.wazuhagent.admin.DeviceOwner
+import io.github.hannescoetzee.wazuhagent.deep.DeepMethod
+import io.github.hannescoetzee.wazuhagent.deep.DeepMonitor
 import org.json.JSONObject
 
 /** What the agent can see on this phone. [reason] says what is missing when [available] is false. */
@@ -21,13 +24,15 @@ object Capabilities {
     const val SECURITY_LOGGING = "security_logging"
     const val NETWORK_LOGGING = "network_logging"
     const val LOCATION = "location"
+    const val USAGE_ACCESS = "usage_access"
     const val BATTERY_UNRESTRICTED = "battery_unrestricted"
     const val EXACT_ALARM = "exact_alarm"
+    const val DEEP_MONITORING = "deep_monitoring"
     const val NOTIFICATIONS = "notifications"
 
     fun check(context: Context): List<Capability> {
         val dpm = context.getSystemService(DevicePolicyManager::class.java)
-        val admin = AgentDeviceAdminReceiver.component(context)
+        val admin = AgentDeviceAdminReceiver.active(context)
         val owner = DeviceOwner.isDeviceOwner(context)
         return listOf(
             Capability(
@@ -56,6 +61,11 @@ object Capabilities {
                 "Wi-Fi name and BSSID are not reported",
             ),
             Capability(
+                USAGE_ACCESS, "App activity (running apps and traffic)",
+                usageAccessGranted(context),
+                "Running apps and unusual uploads are not reported",
+            ),
+            Capability(
                 BATTERY_UNRESTRICTED, "Run unrestricted in background",
                 context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName),
                 "Android may stop the agent in the background",
@@ -71,6 +81,14 @@ object Capabilities {
                 Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || granted(context, Manifest.permission.POST_NOTIFICATIONS),
                 "The agent status notification is hidden",
             ),
+            DeepMonitor.method(context).let { method ->
+                val problem = DeepMonitor.status.value.problem
+                Capability(
+                    DEEP_MONITORING, "Deep monitoring",
+                    method != DeepMethod.OFF && problem == null,
+                    if (method == DeepMethod.OFF) "Turned off" else problem.orEmpty(),
+                )
+            },
         )
     }
 
@@ -79,6 +97,20 @@ object Capabilities {
         capabilities.forEach { c ->
             put(c.name, JSONObject().put("available", c.available).put("reason", if (c.available) "" else c.reason))
         }
+    }
+
+    fun usageAccessGranted(context: Context): Boolean {
+        val appOps = context.getSystemService(AppOpsManager::class.java) ?: return false
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), context.packageName)
+        } else {
+            @Suppress("DEPRECATION")
+            appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), context.packageName)
+        }
+        // Settings sets the app-op to allowed. `pm grant` leaves the op at its default and
+        // grants the permission instead, which also lets the usage queries succeed.
+        return mode == AppOpsManager.MODE_ALLOWED ||
+            (mode == AppOpsManager.MODE_DEFAULT && granted(context, Manifest.permission.PACKAGE_USAGE_STATS))
     }
 
     private fun granted(context: Context, permission: String) =

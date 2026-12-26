@@ -43,3 +43,22 @@ fun validatedManagerConfig(
 private fun parsePort(value: String, label: String): Int =
     value.trim().toIntOrNull()?.takeIf { it in 1..65535 }
         ?: throw IllegalArgumentException("$label must be a number from 1 to 65535")
+
+/** [value] as 64 lowercase hex digits, or null when it is blank. Accepts the colons openssl prints. */
+fun validatedCertPin(value: String): String? {
+    val pin = value.replace(":", "").trim().lowercase()
+    if (pin.isEmpty()) return null
+    require(pin.length == 64 && pin.all { it in "0123456789abcdef" }) { "Manager certificate SHA-256 must be 64 hex digits" }
+    return pin
+}
+
+/**
+ * The password to enroll with: the typed one, else the saved one. A saved password is only for the
+ * manager it was saved with. Otherwise anyone holding the phone could have it sent to their own host.
+ */
+internal fun enrollmentPassword(host: String, typed: String, saved: ManagerConfig?): String =
+    typed.ifEmpty { saved?.password?.takeIf { host.equals(saved.host, ignoreCase = true) }.orEmpty() }
+
+/** A pin only applies to the manager it was saved for. */
+internal fun pinForHost(host: String, pin: String?, pinnedHost: String?): String? =
+    pin?.takeIf { it.isNotEmpty() && host.equals(pinnedHost, ignoreCase = true) }

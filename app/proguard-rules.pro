@@ -8,3 +8,6 @@
 -dontwarn com.google.errorprone.annotations.RestrictedApi
 -dontwarn javax.annotation.Nullable
 -dontwarn javax.annotation.concurrent.GuardedBy
+
+# Started by name, in a process of its own, by Shizuku.
+-keep class io.github.hannescoetzee.wazuhagent.deep.DeepReader { *; }

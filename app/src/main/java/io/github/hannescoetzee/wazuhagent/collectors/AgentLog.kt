@@ -34,6 +34,7 @@ object AgentLog {
     fun crash(thread: String, error: Throwable) {
         Log.e(TAG, "Crash in $thread", error)
         queue?.enqueueBlocking(event("crash", "Uncaught exception in thread $thread", error))
+            ?.onFailure { Log.e(TAG, "Could not store the crash report", it) }
     }
 
     private fun log(level: String, message: String, error: Throwable?) {

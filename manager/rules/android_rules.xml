@@ -13,7 +13,7 @@
   <!-- Base: any event from the Android agent -->
   <rule id="100200" level="0">
     <decoded_as>json</decoded_as>
-    <field name="android.type" type="pcre2">^(posture|posture_finding|posture_change|package|package_inventory|package_summary|network|agent_log|unlock|agent_admin|security_log|network_log)$</field>
+    <field name="android.type" type="pcre2">^(posture|posture_finding|posture_change|package|package_inventory|package_summary|network|agent_log|unlock|agent_admin|security_log|network_log|process_snapshot|threat_intel|response|location|permission_change|app_risk|background_upload|sensitive_access|open_port|suspicious_process|monitoring_gap)$</field>
     <description>Android agent event</description>
   </rule>
 
@@ -188,6 +188,106 @@
     <group>android_package,android_inventory,</group>
   </rule>
 
+  <!-- ===================== Permissions ===================== -->
+
+  <rule id="100201" level="3">
+    <if_sid>100200</if_sid>
+    <field name="android.type">^permission_change$</field>
+    <description>Android app $(android.label) ($(android.package)) $(android.change) permissions. Gained: $(android.gained) Lost: $(android.lost)</description>
+    <group>android_permission,</group>
+  </rule>
+
+  <rule id="100202" level="6">
+    <if_sid>100201</if_sid>
+    <field name="android.system_app">^false$</field>
+    <field name="android.gained" type="pcre2">\.(READ_SMS|RECEIVE_SMS|RECORD_AUDIO|CAMERA|ACCESS_BACKGROUND_LOCATION|READ_CALL_LOG|READ_CONTACTS)\b</field>
+    <description>Android app $(android.label) ($(android.package)) gained sensitive access: $(android.gained)</description>
+    <group>android_permission,</group>
+  </rule>
+
+  <rule id="100203" level="9">
+    <if_sid>100202</if_sid>
+    <field name="android.sideloaded">^true$</field>
+    <description>Android app from outside an app store gained sensitive access: $(android.package) $(android.gained)</description>
+    <group>android_permission,android_sideload,</group>
+  </rule>
+
+  <!-- Access that is dangerous together. Sent once per app and combination, also when it is there at enrollment. -->
+  <rule id="100204" level="8">
+    <if_sid>100200</if_sid>
+    <field name="android.type">^app_risk$</field>
+    <description>Risky Android app $(android.label) ($(android.package)): $(android.detail)</description>
+    <group>android_permission,android_risk,</group>
+  </rule>
+
+  <rule id="100205" level="12">
+    <if_sid>100204</if_sid>
+    <field name="android.severity">^high$</field>
+    <description>High-risk Android app $(android.label) ($(android.package)): $(android.detail)</description>
+    <group>android_permission,android_risk,android_stalkerware,</group>
+  </rule>
+
+  <!-- ===================== Deep monitoring (opt-in, root or Shizuku) ===================== -->
+
+  <rule id="100206" level="5">
+    <if_sid>100200</if_sid>
+    <field name="android.type">^sensitive_access$</field>
+    <description>Android app $(android.label) ($(android.package)): $(android.access) $(android.result), state $(android.app_state)</description>
+    <group>android_deep,android_sensitive_access,</group>
+  </rule>
+
+  <rule id="100207" level="8">
+    <if_sid>100206</if_sid>
+    <field name="android.result">^used$</field>
+    <field name="android.access" type="pcre2">^(microphone|camera|screen)$</field>
+    <description>Android app $(android.label) ($(android.package)) used the $(android.access), state $(android.app_state)</description>
+    <group>android_deep,android_sensitive_access,</group>
+  </rule>
+
+  <rule id="100208" level="12">
+    <if_sid>100207</if_sid>
+    <field name="android.sideloaded">^true$</field>
+    <description>Android app from outside an app store used the $(android.access): $(android.label) ($(android.package)), state $(android.app_state)</description>
+    <group>android_deep,android_sensitive_access,android_stalkerware,</group>
+  </rule>
+
+  <rule id="100229" level="6">
+    <if_sid>100200</if_sid>
+    <field name="android.type">^open_port$</field>
+    <description>Android app $(android.label) ($(android.package)) accepts network connections on port $(android.port)</description>
+    <group>android_deep,android_network,</group>
+  </rule>
+
+  <rule id="100269" level="8">
+    <if_sid>100200</if_sid>
+    <field name="android.type">^suspicious_process$</field>
+    <description>Unusual program on Android: $(android.command) ($(android.reason)) $(android.package)</description>
+    <group>android_deep,android_process,</group>
+  </rule>
+
+  <rule id="100278" level="12">
+    <if_sid>100269</if_sid>
+    <field name="android.reason">^system_rights_from_data$</field>
+    <description>Android program from user storage runs with system rights: $(android.command)</description>
+    <group>android_deep,android_process,</group>
+  </rule>
+
+  <!-- ===================== Monitoring gaps ===================== -->
+
+  <rule id="100295" level="3">
+    <if_sid>100200</if_sid>
+    <field name="android.type">^monitoring_gap$</field>
+    <description>Android agent was not running for $(android.minutes) minutes: $(android.reason)</description>
+    <group>android_agent,android_gap,</group>
+  </rule>
+
+  <rule id="100296" level="8">
+    <if_sid>100295</if_sid>
+    <field name="android.reason" type="pcre2">^(stopped_in_app|force_stopped)$</field>
+    <description>Android agent was stopped by someone for $(android.minutes) minutes: $(android.reason)</description>
+    <group>android_agent,android_gap,</group>
+  </rule>
+
   <!-- ===================== Security log (Device Owner only) ===================== -->
 
   <rule id="100240" level="3">
@@ -254,6 +354,27 @@
     <group>android_security_log,</group>
   </rule>
 
+  <rule id="100268" level="5">
+    <if_sid>100240</if_sid>
+    <field name="android.tag">^app_apk_hash$</field>
+    <description>Android APK hash is new or changed: $(android.process) $(android.apk_sha256)</description>
+    <group>android_security_log,</group>
+  </rule>
+
+  <rule id="100266" level="5">
+    <if_sid>100240</if_sid>
+    <field name="android.tag">^backup_service_toggled$</field>
+    <description>Android backup service enabled=$(android.enabled) by $(android.admin_package)</description>
+    <group>android_security_log,</group>
+  </rule>
+
+  <rule id="100267" level="6">
+    <if_sid>100240</if_sid>
+    <field name="android.tag">^key_import$</field>
+    <description>Android keystore key imported: $(android.key_alias)</description>
+    <group>android_security_log,</group>
+  </rule>
+
   <rule id="100249" level="5">
     <if_sid>100240</if_sid>
     <field name="android.tag">^media_mount$</field>
@@ -298,7 +419,22 @@
     <group>android_network,</group>
   </rule>
 
-  <!-- ===================== Network log (Device Owner only) ===================== -->
+  <!-- Sent at most once a day per app. Needs Usage Access on the phone. -->
+  <rule id="100258" level="6">
+    <if_sid>100200</if_sid>
+    <field name="android.type">^background_upload$</field>
+    <description>Android app $(android.label) ($(android.package)) sent $(android.uploaded_mb) MB in 24 hours while not on screen (daily average $(android.average_mb) MB)</description>
+    <group>android_network,android_upload,</group>
+  </rule>
+
+  <rule id="100259" level="10">
+    <if_sid>100258</if_sid>
+    <field name="android.sideloaded">^true$</field>
+    <description>Android app from outside an app store sent $(android.uploaded_mb) MB in 24 hours while not on screen: $(android.package)</description>
+    <group>android_network,android_upload,android_sideload,</group>
+  </rule>
+
+  <!-- ===================== Network log (Device Owner, or DNS recording with sending on) ===================== -->
   <!-- One event per app and destination per batch. Lower 100256/100257 to level 0 if the volume is too high. -->
 
   <rule id="100255" level="0">
@@ -397,6 +533,108 @@
     <field name="android.truncated">^true$</field>
     <description>Android agent dropped an oversized $(android.type) event ($(android.original_size) bytes)</description>
     <group>android_agent,</group>
+  </rule>
+
+  <!-- ===================== Processes and memory ===================== -->
+  <!-- 100285 fires about every 15 minutes. Lower it to level 0 if that volume is too high. -->
+
+  <rule id="100285" level="3">
+    <if_sid>100200</if_sid>
+    <field name="android.type">^process_snapshot$</field>
+    <description>Android memory $(android.mem_used_percent)% used, $(android.mem_available_mb) MB free (source $(android.source))</description>
+    <group>android_process,</group>
+  </rule>
+
+  <rule id="100286" level="7">
+    <if_sid>100285</if_sid>
+    <field name="android.low_memory">^true$</field>
+    <description>Android device is low on memory ($(android.mem_available_mb) MB free, threshold $(android.low_memory_threshold_mb) MB)</description>
+    <group>android_process,</group>
+  </rule>
+
+  <rule id="100287" level="5">
+    <if_sid>100285</if_sid>
+    <field name="android.mem_used_percent" type="pcre2">^(9[0-9]|100)$</field>
+    <description>Android memory $(android.mem_used_percent)% used ($(android.mem_available_mb) MB free)</description>
+    <group>android_process,</group>
+  </rule>
+
+  <!-- ===================== Threat intel (manager integrator) ===================== -->
+  <!-- custom-android-intel injects these. They are not sent by the phone. -->
+
+  <rule id="100225" level="3">
+    <if_sid>100200</if_sid>
+    <field name="android.type">^threat_intel$</field>
+    <description>Android threat intel ($(android.kind)): $(android.indicator)</description>
+    <group>android_threat_intel,</group>
+  </rule>
+
+  <rule id="100226" level="12">
+    <if_sid>100225</if_sid>
+    <field name="android.kind">^hash$</field>
+    <description>Android $(android.indicator_type) matched $(android.source): $(android.package) $(android.indicator)</description>
+    <group>android_threat_intel,threat_intel,</group>
+  </rule>
+
+  <rule id="100227" level="10">
+    <if_sid>100225</if_sid>
+    <field name="android.kind">^host$</field>
+    <description>Android connection to a listed host ($(android.source)): $(android.package) $(android.indicator)</description>
+    <group>android_threat_intel,threat_intel,</group>
+  </rule>
+
+  <rule id="100228" level="8">
+    <if_sid>100225</if_sid>
+    <field name="android.kind">^bulletin$</field>
+    <description>Android $(android.android_release) patch $(android.security_patch) is missing $(android.cve_count) bulletin CVEs</description>
+    <group>android_threat_intel,vulnerability,</group>
+  </rule>
+
+  <!-- ===================== Device Owner commands ===================== -->
+
+  <rule id="100273" level="3">
+    <if_sid>100200</if_sid>
+    <field name="android.type">^response$</field>
+    <description>Android command $(android.command) $(android.result): $(android.detail)</description>
+    <group>android_response,</group>
+  </rule>
+
+  <rule id="100274" level="5">
+    <if_sid>100273</if_sid>
+    <field name="android.result" type="pcre2">^(error|denied)$</field>
+    <description>Android command $(android.command) $(android.result): $(android.detail)</description>
+    <group>android_response,</group>
+  </rule>
+
+  <rule id="100275" level="12">
+    <if_sid>100273</if_sid>
+    <field name="android.command">^android-wipe$</field>
+    <field name="android.result">^ok$</field>
+    <description>Android device wipe started</description>
+    <group>android_response,</group>
+  </rule>
+
+  <rule id="100276" level="8">
+    <if_sid>100273</if_sid>
+    <field name="android.command">^android-lock$</field>
+    <field name="android.result">^ok$</field>
+    <description>Android device locked</description>
+    <group>android_response,</group>
+  </rule>
+
+  <!-- Someone holding the phone suspended, hid or uninstalled an app in the agent, or tried to. -->
+  <rule id="100277" level="6">
+    <if_sid>100273</if_sid>
+    <field name="android.origin">^phone$</field>
+    <description>Android app control used on the phone: $(android.command) $(android.result): $(android.detail)</description>
+    <group>android_response,android_local_change,</group>
+  </rule>
+
+  <rule id="100281" level="3">
+    <if_sid>100200</if_sid>
+    <field name="android.type">^location$</field>
+    <description>Android location from $(android.provider) ($(android.accuracy_m) m)</description>
+    <group>android_location,</group>
   </rule>
 
 </group>
