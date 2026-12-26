@@ -8,10 +8,11 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.github.hannescoetzee.wazuhagent.app
 import io.github.hannescoetzee.wazuhagent.service.AgentForegroundService
+import io.github.hannescoetzee.wazuhagent.traffic.UploadCollector
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 
-/** Periodic posture, package, permission and process checks; runs even when Android has paused the service. */
+/** Periodic posture, package, permission, process and upload checks; runs even when Android has paused the service. */
 class PostureWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext.app
@@ -29,6 +30,7 @@ class PostureWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             PackageCollector(applicationContext, app.queue).reconcile()
             PermissionCollector(applicationContext).collectAndReport(app.queue)
             ProcessCollector(applicationContext).collectAndReport(app.queue)
+            UploadCollector(applicationContext).collectAndReport(app.queue)
             Result.success()
         }.getOrElse { error ->
             if (error is CancellationException) throw error

@@ -13,7 +13,7 @@
   <!-- Base: any event from the Android agent -->
   <rule id="100200" level="0">
     <decoded_as>json</decoded_as>
-    <field name="android.type" type="pcre2">^(posture|posture_finding|posture_change|package|package_inventory|package_summary|network|agent_log|unlock|agent_admin|security_log|network_log|process_snapshot|threat_intel|response|location|permission_change|app_risk)$</field>
+    <field name="android.type" type="pcre2">^(posture|posture_finding|posture_change|package|package_inventory|package_summary|network|agent_log|unlock|agent_admin|security_log|network_log|process_snapshot|threat_intel|response|location|permission_change|app_risk|background_upload)$</field>
     <description>Android agent event</description>
   </rule>
 
@@ -358,7 +358,22 @@
     <group>android_network,</group>
   </rule>
 
-  <!-- ===================== Network log (Device Owner only) ===================== -->
+  <!-- Sent at most once a day per app. Needs Usage Access on the phone. -->
+  <rule id="100258" level="6">
+    <if_sid>100200</if_sid>
+    <field name="android.type">^background_upload$</field>
+    <description>Android app $(android.label) ($(android.package)) sent $(android.uploaded_mb) MB in 24 hours while not on screen (daily average $(android.average_mb) MB)</description>
+    <group>android_network,android_upload,</group>
+  </rule>
+
+  <rule id="100259" level="10">
+    <if_sid>100258</if_sid>
+    <field name="android.sideloaded">^true$</field>
+    <description>Android app from outside an app store sent $(android.uploaded_mb) MB in 24 hours while not on screen: $(android.package)</description>
+    <group>android_network,android_upload,android_sideload,</group>
+  </rule>
+
+  <!-- ===================== Network log (Device Owner, or DNS recording with sending on) ===================== -->
   <!-- One event per app and destination per batch. Lower 100256/100257 to level 0 if the volume is too high. -->
 
   <rule id="100255" level="0">

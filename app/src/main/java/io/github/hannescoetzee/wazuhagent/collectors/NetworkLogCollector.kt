@@ -7,8 +7,13 @@ import android.content.Context
 import io.github.hannescoetzee.wazuhagent.admin.AgentDeviceAdminReceiver
 import io.github.hannescoetzee.wazuhagent.admin.DeviceOwner
 import io.github.hannescoetzee.wazuhagent.admin.NetworkLogEntry
+import io.github.hannescoetzee.wazuhagent.admin.NetworkLogGroup
 import io.github.hannescoetzee.wazuhagent.admin.NetworkLogGrouper
+import io.github.hannescoetzee.wazuhagent.app
+import io.github.hannescoetzee.wazuhagent.dns.dayOf
 import io.github.hannescoetzee.wazuhagent.queue.EventQueue
+import io.github.hannescoetzee.wazuhagent.queue.Lookup
+import org.json.JSONObject
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -39,26 +44,29 @@ class NetworkLogCollector(private val context: Context) {
                 else -> null
             }
         }
-        NetworkLogGrouper.group(entries).forEach { g ->
-            queue.enqueue(
-                Events.build("network_log") {
-                    put("kind", g.kind)
-                    put("package", g.packageName)
-                    if (g.kind == "dns") {
-                        put("hostname", g.host)
-                        put("addresses", Events.array(g.addresses))
-                    } else {
-                        put("ip", g.host)
-                        put("port", g.port)
-                    }
-                    put("count", g.count)
-                    put("first_seen", iso(g.firstMillis))
-                    put("last_seen", iso(g.lastMillis))
-                },
-            )
-        }
+        val groups = NetworkLogGrouper.group(entries)
+        context.app.lookups.add(
+            groups.filter { it.kind == "dns" }.map { Lookup(it.packageName, it.host, dayOf(it.lastMillis), it.count, it.lastMillis) },
+        )
+        groups.forEach { queue.enqueue(networkLogEvent(it)) }
     }
-
-    private fun iso(millis: Long): String =
-        OffsetDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneId.systemDefault()).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
 }
+
+/** One app and destination, from the Device Owner network log or from DNS recording. */
+internal fun networkLogEvent(g: NetworkLogGroup): JSONObject = Events.build("network_log") {
+    put("kind", g.kind)
+    put("package", g.packageName)
+    if (g.kind == "dns") {
+        put("hostname", g.host)
+        put("addresses", Events.array(g.addresses))
+    } else {
+        put("ip", g.host)
+        put("port", g.port)
+    }
+    put("count", g.count)
+    put("first_seen", iso(g.firstMillis))
+    put("last_seen", iso(g.lastMillis))
+}
+
+private fun iso(millis: Long): String =
+    OffsetDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneId.systemDefault()).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)

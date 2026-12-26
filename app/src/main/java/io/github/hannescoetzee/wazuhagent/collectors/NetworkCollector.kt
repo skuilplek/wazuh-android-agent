@@ -13,6 +13,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import io.github.hannescoetzee.wazuhagent.dns.DnsRecording
 import io.github.hannescoetzee.wazuhagent.queue.EventQueue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -23,6 +24,10 @@ import org.json.JSONObject
 /**
  * Reports the default network whenever its identity changes: transport, VPN, addresses,
  * DNS and (with location permission) the Wi-Fi network name and security type.
+ *
+ * The agent's own DNS recording is a VPN too, and Android names it as the agent's network even
+ * though it leaves the agent out. The network underneath is reported then, so that the VPN rules
+ * only see other VPNs.
  */
 class NetworkCollector(
     private val context: Context,
@@ -33,6 +38,7 @@ class NetworkCollector(
     private val prefs = context.getSharedPreferences("network_state", Context.MODE_PRIVATE)
     private var callback: ConnectivityManager.NetworkCallback? = null
     private var pending: Job? = null
+    private var watcher: Job? = null
 
     @Volatile private var capabilities: NetworkCapabilities? = null
     @Volatile private var link: LinkProperties? = null
@@ -57,6 +63,7 @@ class NetworkCollector(
         }
         cm.registerDefaultNetworkCallback(cb)
         callback = cb
+        watcher = scope.launch { DnsRecording.networkNow.collect { if (DnsRecording.running.value) schedule(scope) } }
     }
 
     private inner class Handler(private val scope: CoroutineScope) {
@@ -82,6 +89,7 @@ class NetworkCollector(
     fun unregister() {
         callback?.let { runCatching { cm.unregisterNetworkCallback(it) } }
         callback = null
+        watcher?.cancel()
         pending?.cancel()
     }
 
@@ -95,7 +103,10 @@ class NetworkCollector(
     }
 
     private suspend fun report() {
-        val snapshot = snapshot(capabilities, link)
+        val below = DnsRecording.networkNow.value.takeIf {
+            DnsRecording.running.value && capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        }
+        val snapshot = if (below != null) snapshot(cm.getNetworkCapabilities(below), cm.getLinkProperties(below)) else snapshot(capabilities, link)
         val identity = snapshot.toString()
         if (identity == prefs.getString(KEY_LAST, null)) return
         prefs.edit { putString(KEY_LAST, identity) }
@@ -129,14 +140,12 @@ class NetworkCollector(
     }
 
     private fun putWifi(target: JSONObject, caps: NetworkCapabilities) {
-        val info: WifiInfo? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            caps.transportInfo as? WifiInfo
-        } else {
-            null
-        } ?: runCatching {
+        // Android leaves the name out when the network was asked for rather than announced, as during DNS recording.
+        val announced = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) caps.transportInfo as? WifiInfo else null
+        val info: WifiInfo? = announced?.takeUnless { hasLocation() && it.ssid == WifiManager.UNKNOWN_SSID } ?: runCatching {
             @Suppress("DEPRECATION")
             context.applicationContext.getSystemService(WifiManager::class.java).connectionInfo
-        }.getOrNull()
+        }.getOrNull() ?: announced
         info ?: return
 
         val ssid = info.ssid?.trim('"')

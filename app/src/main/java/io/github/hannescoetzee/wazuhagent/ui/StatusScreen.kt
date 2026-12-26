@@ -25,6 +25,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +61,7 @@ import io.github.hannescoetzee.wazuhagent.ui.components.ScreenHeader
 import io.github.hannescoetzee.wazuhagent.ui.components.SectionCard
 import io.github.hannescoetzee.wazuhagent.ui.components.StatTile
 import io.github.hannescoetzee.wazuhagent.ui.components.StatusPill
+import io.github.hannescoetzee.wazuhagent.ui.components.cardBorder
 import io.github.hannescoetzee.wazuhagent.ui.components.formatCount
 import io.github.hannescoetzee.wazuhagent.ui.components.relativeTime
 import io.github.hannescoetzee.wazuhagent.ui.components.rememberNow
@@ -84,6 +87,7 @@ fun StatusScreen(
     onOpenEvents: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenApp: (String) -> Unit,
+    onOpenNetwork: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         ScreenHeader("Wazuh Agent", icon = AppIcons.Shield, trailingLabel = "v${DeviceInfo.appVersion}")
@@ -116,6 +120,8 @@ fun StatusScreen(
             AttentionCard(findings, riskyApps, capabilities.missingGrantable(suPresent), permissions, onOpenApp)
 
             if (ui.enrollment != null) ActivityCard(activity, activityRange, onActivityRange)
+
+            LinkCard(AppIcons.Dns, "Network", "Data and domains per app", onOpenNetwork)
 
             SectionCard(
                 title = "Recent events",
@@ -256,6 +262,27 @@ private fun AttentionCard(
                     onClick = permissions.forCapability(capability.name),
                 )
             }
+        }
+    }
+}
+
+/** Opens a screen that has no tab of its own. */
+@Composable
+private fun LinkCard(icon: ImageVector, title: String, detail: String, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        shape = CardShape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = cardBorder(),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.outline)
         }
     }
 }

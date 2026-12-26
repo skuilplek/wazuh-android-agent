@@ -24,6 +24,7 @@ import io.github.hannescoetzee.wazuhagent.ui.theme.WazuhTheme
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
     private val appsViewModel: AppsViewModel by viewModels()
+    private val networkViewModel: NetworkViewModel by viewModels()
     private val capabilities = mutableStateOf(emptyList<Capability>())
     private val suPresent = mutableStateOf(false)
 
@@ -49,7 +50,7 @@ class MainActivity : ComponentActivity() {
             WazuhTheme {
                 val caps by capabilities
                 val su by suPresent
-                AppScaffold(viewModel, appsViewModel, capabilities = caps, suPresent = su, permissions = permissions)
+                AppScaffold(viewModel, appsViewModel, networkViewModel, capabilities = caps, suPresent = su, permissions = permissions)
             }
         }
     }

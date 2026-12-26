@@ -56,6 +56,7 @@ enum class Tab(val label: String) {
 fun AppScaffold(
     viewModel: MainViewModel,
     appsViewModel: AppsViewModel,
+    networkViewModel: NetworkViewModel,
     capabilities: List<Capability>,
     suPresent: Boolean,
     permissions: PermissionActions,
@@ -93,6 +94,9 @@ fun AppScaffold(
         tab = Tab.APPS
     }
 
+    // The Network screen covers the Status tab.
+    var openNetwork by rememberSaveable { mutableStateOf(false) }
+
     val snackbar = remember { SnackbarHostState() }
     var snackIsError by remember { mutableStateOf(false) }
     LaunchedEffect(ui.message) {
@@ -127,8 +131,9 @@ fun AppScaffold(
                     NavigationBarItem(
                         selected = tab == item,
                         onClick = {
-                            // Tapping Apps again, or later, starts at the list.
+                            // A tab starts at its first page.
                             if (item == Tab.APPS) openApp = null
+                            if (item == Tab.STATUS) openNetwork = false
                             tab = item
                         },
                         icon = {
@@ -146,7 +151,15 @@ fun AppScaffold(
             val current = tab ?: return@Box
             stateHolder.SaveableStateProvider(current.name) {
                 when (current) {
-                    Tab.STATUS -> {
+                    Tab.STATUS -> if (openNetwork) {
+                        BackHandler { openNetwork = false }
+                        NetworkScreen(
+                            networkViewModel,
+                            onUsageAccess = permissions.usageAccess,
+                            onBack = { openNetwork = false },
+                            onOpenApp = { showApp(it, Tab.STATUS) },
+                        )
+                    } else {
                         val events by viewModel.recentEvents.collectAsStateWithLifecycle()
                         val activity by viewModel.activity.collectAsStateWithLifecycle()
                         val activityRange by viewModel.activityRange.collectAsStateWithLifecycle()
@@ -171,6 +184,7 @@ fun AppScaffold(
                             },
                             onOpenSettings = { tab = Tab.SETTINGS },
                             onOpenApp = { showApp(it, Tab.STATUS) },
+                            onOpenNetwork = { openNetwork = true },
                         )
                     }
                     Tab.EVENTS -> {
@@ -208,6 +222,7 @@ fun AppScaffold(
                                 AppDetailScreen(
                                     packageName,
                                     appsViewModel,
+                                    networkViewModel,
                                     onBack = closeApp,
                                     onOpenProfile = { openProfile = true },
                                     onOpenEvents = {

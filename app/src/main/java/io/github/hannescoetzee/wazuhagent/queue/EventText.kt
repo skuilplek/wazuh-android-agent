@@ -16,6 +16,7 @@ fun eventTypeLabel(type: String): String = when (type) {
     "package_summary" -> "App summaries"
     "permission_change" -> "Permission changes"
     "app_risk" -> "Risky apps"
+    "background_upload" -> "Background uploads"
     "network" -> "Network"
     "network_log" -> "App connections"
     "security_log" -> "Security log"
@@ -103,6 +104,10 @@ fun describeEvent(type: String, body: JSONObject, appLabel: (String) -> String? 
             )
         }
         "app_risk" -> EventText("$app is risky", text("detail"))
+        "background_upload" -> EventText(
+            "$app sent a lot in the background",
+            "${body.optLong("uploaded_mb")} MB in 24 hours while not on screen, usually ${body.optLong("average_mb")} MB a day",
+        )
         "network" -> network(body, ::text)
         "network_log" -> EventText(
             if (text("kind") == "dns") "$app looked up ${text("hostname")}" else "$app connected to ${text("ip")}:${text("port")}",

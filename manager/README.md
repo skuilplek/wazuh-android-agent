@@ -44,7 +44,7 @@ CDB lists that you keep on the manager:
 | `android_blocked_apps` | 100290, 100292 | A listed app is installed, updated or present (level 12) |
 | `android_blocked_signers` | 100293, 100294 | A listed signer SHA-256 is installed, updated or present (level 12) |
 | `android_approved_apps` | 100238, 100239 | A user app that is not listed is installed (level 8) or present (level 5) |
-| `android_suspicious_domains` | 100291 | An app looks up a listed hostname (Device Owner only, level 10) |
+| `android_suspicious_domains` | 100291 | An app looks up a listed hostname (Device Owner, or a phone that sends recorded domains, level 10) |
 
 Each line is `key:value`, where the key is a package name, a lowercase signer SHA-256, or a
 hostname and the value is an optional note. Hostnames must match exactly; subdomains are not
@@ -242,10 +242,12 @@ The failed-unlock scenario needs a PIN lock and the agent's device admin turned 
 | 100250 | 3 | Network change |
 | 100254 | 3 | Network change, including the Wi-Fi name |
 | 100251 | 8 | Open or WEP Wi-Fi |
-| 100252 | 4 | VPN active |
+| 100252 | 4 | VPN active (not the agent's own domain recording) |
 | 100253 | 5 | Captive portal |
-| 100256 | 3 | DNS lookup by an app (Device Owner, one per app and hostname per batch) |
+| 100256 | 3 | DNS lookup by an app (Device Owner or recorded domains, one per app and hostname per batch) |
 | 100257 | 3 | Connection by an app (Device Owner, one per app and destination per batch) |
+| 100258 | 6 | App sent an unusual amount while not on screen (50 MB or more, and 3 times its daily average) |
+| 100259 | 10 | The same by a sideloaded app |
 | 100260 | 5 | Failed unlock attempt (agent device admin) |
 | 100261 | 10 | 5 failed unlocks within 5 minutes |
 | 100262 | 10 | 10 or more failed unlocks in a row |
@@ -292,6 +294,7 @@ In **Discover** on `wazuh-alerts-*`, these queries cover the common questions:
 | Sideloaded apps | `rule.groups: android_sideload` |
 | Phones without the agent's device admin | `data.android.type: posture and data.android.capabilities.device_admin.available: false` |
 | CA certificates installed | `rule.id: 100244` |
+| Unusual uploads | `rule.groups: android_upload` |
 | DNS lookups by one app | `rule.id: 100256 and data.android.package: "com.example.app"` |
 | Disconnected phones | `rule.id: 504` |
 | Phones low on memory | `rule.id: 100286` |

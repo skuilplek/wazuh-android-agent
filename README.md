@@ -18,6 +18,11 @@ It reports:
   the screen or read messages. System apps are never called risky.
 - **Network**: changes in transport, VPN, addresses, DNS and Wi-Fi security. The Wi-Fi name
   is only included if you grant location permission.
+- **Unusual uploads**: with Usage Access, an app that sent 50 MB or more in 24 hours while it was
+  not on screen, and at least three times what it sends on an average day. Apps that came with the
+  phone are left out. An app is reported at most once a day.
+- **Domains** (off until you turn it on, Android 10 and newer): which app looks up which domain,
+  without Device Owner. See [Recording domains](#recording-domains-optional).
 - **Failed unlocks**: each wrong PIN, pattern or password, if you turn on the agent's device
   admin. The manager alerts on 5 failures within 5 minutes.
 - **Capabilities**: what the agent can and cannot see on this phone (device admin, Device
@@ -44,8 +49,9 @@ The **Apps** tab lists installed apps by source, sideloaded first. Each app show
 permissions and saved events, and a profile with its signing certificate, other apps from the
 same signer, and its components. The **Permissions** tab lists which apps hold the location,
 camera, messages, accessibility and other access. Android does not show other apps' "draw over
-apps" or "install unknown apps" setting, so those are not listed. These screens only read; they
-send nothing to the manager.
+apps" or "install unknown apps" setting, so those are not listed. **Network**, opened from the
+Status tab, shows what each app sent and received and, if you record them, the domains it looked
+up. These screens only read; they send nothing to the manager.
 
 ## Screenshots
 
@@ -127,8 +133,8 @@ first.
 5. Optionally, tap **Allow** next to **Device admin** to report failed unlock attempts. The
    admin only uses the "watch login" policy: it cannot lock, wipe or change the phone. If it
    is turned off later, the manager gets an alert (rule 100265).
-6. To report which apps are in the foreground, tap **Allow** next to **App activity
-   (running apps)**. Android opens the Usage Access screen; turn the app on there. With
+6. To report which apps are in the foreground and unusual uploads, tap **Allow** next to **App activity
+   (running apps and traffic)**. Android opens the Usage Access screen; turn the app on there. With
    adb, either of these works:
    `adb shell appops set com.wazuh_mobile_client.android GET_USAGE_STATS allow` or
    `adb shell pm grant com.wazuh_mobile_client.android android.permission.PACKAGE_USAGE_STATS`.
@@ -234,6 +240,21 @@ This enrolls a throwaway agent against a real manager:
 ```sh
 WAZUH_MANAGER=192.168.1.10 WAZUH_PASSWORD=secret ./gradlew :protocol:test --tests '*LiveManagerTest*'
 ```
+
+## Recording domains (optional)
+
+Open **Network** on the Status tab and turn on **Record domains**. The agent then sets up a VPN
+that stays on the phone and carries only DNS lookups. Each lookup goes on to the network's own DNS
+servers unchanged, and all other traffic goes out as before without passing through the agent.
+
+- The domains stay on the phone for 30 days, unless you also turn on **Send to the manager**. Then
+  they are sent as `network_log` events, so the domain rules (100256 and 100291) apply to them.
+  Domains show a lot about what someone does with their phone, so tell the user first.
+- Android allows one VPN at a time. Turning this on disconnects another VPN app, and starting
+  another VPN turns this off.
+- Lookups are missed when Private DNS is set to a named provider, and from apps that do their own
+  encrypted DNS, as some browsers do.
+- Device Owner phones do not need this. Their network log already has the domains.
 
 ## Limitations
 

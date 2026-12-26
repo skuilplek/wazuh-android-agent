@@ -12,7 +12,7 @@ These are current behavior. A review finding is a change that breaks one, or a f
 - `BootReceiver` is `exported="false"` and only starts the service when the agent is enabled and a key exists.
 - Stop sets `agentEnabled` false and cancels the restart alarm. `onDestroy` does not clear `agentEnabled` by itself.
 - `CollectorManager.start` / `stop` start and stop the live collectors with the service. The UI starts and stops the service. It does not collect.
-- `PostureWorker` still runs `PostureCollector`, `PackageCollector.reconcile`, `PermissionCollector` and `ProcessCollector` about every 15 minutes while the agent is enabled and enrolled, including when the service is paused. It calls `scheduleRestart`. It does not call `startForegroundService` itself.
+- `PostureWorker` still runs `PostureCollector`, `PackageCollector.reconcile`, `PermissionCollector`, `ProcessCollector` and `UploadCollector` about every 15 minutes while the agent is enabled and enrolled, including when the service is paused. It calls `scheduleRestart`. It does not call `startForegroundService` itself.
 
 ## Enrollment and identity
 
@@ -30,13 +30,21 @@ These are current behavior. A review finding is a change that breaks one, or a f
 - Collectors build events with `Events.build`, so the JSON is `{"android": {"type", "event_time", "app_version", ...}}`.
 - `EventQueue.truncate` is the exception. Over 20,000 characters it replaces the body with `{"android": {"type", "truncated": true, "original_size"}}` and drops `event_time` and `app_version`. Keep that shape.
 - The location string sent to the manager is `android` and must not contain `:`.
-- `manager/rules/android_rules.xml` rule `100200` lists the known types: `posture`, `posture_finding`, `posture_change`, `package`, `package_inventory`, `package_summary`, `network`, `agent_log`, `unlock`, `agent_admin`, `security_log`, `network_log`, `process_snapshot`, `threat_intel`, `response`, `location`, `permission_change`, `app_risk`. A new type or a renamed field is incomplete until a rule in `100200`–`100299` matches it.
+- `manager/rules/android_rules.xml` rule `100200` lists the known types: `posture`, `posture_finding`, `posture_change`, `package`, `package_inventory`, `package_summary`, `network`, `agent_log`, `unlock`, `agent_admin`, `security_log`, `network_log`, `process_snapshot`, `threat_intel`, `response`, `location`, `permission_change`, `app_risk`, `background_upload`. A new type or a renamed field is incomplete until a rule in `100200`–`100299` matches it.
 - `#!-execd` runs only `android-suspend`, `android-unsuspend`, `android-hide`, `android-unhide`, `android-clear`, `android-uninstall`, `android-lock`, `android-locate`, and `android-wipe`, and only when the app is Device Owner. Unknown commands are ignored. `android-wipe` runs only when the extra arguments include `confirm-wipe`. The handler does not start a shell. `#!-req` stays unsupported.
 - `AppRisk.id` values are sent to the manager. Do not rename one. `PermissionCollector` reports existing risks on its first run, but a permission only as a change.
 - Rule IDs stay inside `100200`–`100299`.
 
+## DNS recording
+
+- Off until the user turns it on in the app, and Android's own VPN dialog follows. The manager cannot turn it on. Sending is a second switch, also off by default.
+- `DnsRecorderService` routes only its own private DNS address, forwards queries and answers unchanged, and leaves the agent itself out. Adding a route or a filter is a finding.
+- `NetworkCollector` reports the network underneath while it runs, so rule `100252` is only about other VPNs.
+- `dns/DnsPacket.kt`, `dns/DnsTcp.kt` and `dns/DnsRecorderService.kt` come from Jiumi under Apache 2.0. Keep their headers and `NOTICE`.
+- `UploadCollector` goes by screen time, not by Android's foreground counter, which counts apps with a foreground or accessibility service as in use.
+
 ## What this app is not
 
-Do not recommend Hilt, Clean Architecture layers, Retrofit, OkHttp, Firebase, or a second networking stack. UI changes stay in the existing Compose tabs (`Status`, `Events`, `Apps`, `Permissions`, `Settings`), `MainViewModel` and `AppsViewModel`.
+Do not recommend Hilt, Clean Architecture layers, Retrofit, OkHttp, Firebase, or a second networking stack. UI changes stay in the existing Compose tabs (`Status`, `Events`, `Apps`, `Permissions`, `Settings`), `MainViewModel`, `AppsViewModel` and `NetworkViewModel`. The bottom bar is full, so a new screen opens from `Status`.
 
 The app screens only read. `InstalledApps` and `PostureCollector.currentFindings` never enqueue an event.

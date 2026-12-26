@@ -56,6 +56,19 @@
                 android:value="Security monitoring agent that keeps a persistent connection to a self-hosted Wazuh SIEM manager" />
         </service>
 
+        <!-- DNS recording: a VPN that carries DNS queries only. Off until the user turns it on. -->
+        <service
+            android:name=".dns.DnsRecorderService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            tools:targetApi="29">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <!-- It must not block the network when it stops. -->
+            <meta-data android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON" android:value="false" />
+        </service>
+
         <activity
             android:name=".admin.ProvisioningActivity"
             android:exported="true"

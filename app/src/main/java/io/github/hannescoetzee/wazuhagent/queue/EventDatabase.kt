@@ -63,6 +63,59 @@ data class HistoryEvent(
         }
 }
 
+/** Names one app looked up on one day ([day] counts from 1970). [lastSeen] is the time of the latest. */
+@Entity(tableName = "lookups", primaryKeys = ["packageName", "host", "day"], indices = [Index("day")])
+data class Lookup(
+    val packageName: String,
+    val host: String,
+    val day: Long,
+    val count: Int,
+    val lastSeen: Long,
+)
+
+/** One name over several days. */
+data class HostCount(val host: String, val count: Int, val lastSeen: Long)
+
+/** DNS lookups for the app's own screens. They stay on the phone; what is sent goes through the queue. */
+@Dao
+interface LookupDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(lookup: Lookup): Long
+
+    @Query(
+        "UPDATE lookups SET count = count + :count, lastSeen = max(lastSeen, :lastSeen) " +
+            "WHERE packageName = :packageName AND host = :host AND day = :day",
+    )
+    suspend fun increase(packageName: String, host: String, day: Long, count: Int, lastSeen: Long)
+
+    @Query("DELETE FROM lookups WHERE day < :before OR rowid <= (SELECT max(rowid) FROM lookups) - :keep")
+    suspend fun trim(before: Long, keep: Int)
+
+    @Transaction
+    suspend fun add(lookups: List<Lookup>) {
+        if (lookups.isEmpty()) return
+        lookups.forEach { if (insert(it) == -1L) increase(it.packageName, it.host, it.day, it.count, it.lastSeen) }
+        trim(lookups.maxOf { it.day } - KEEP_DAYS, KEEP_ROWS)
+    }
+
+    @Query(
+        "SELECT host, SUM(count) AS count, MAX(lastSeen) AS lastSeen FROM lookups WHERE packageName = :packageName " +
+            "GROUP BY host ORDER BY lastSeen DESC LIMIT :limit",
+    )
+    fun observe(packageName: String, limit: Int): Flow<List<HostCount>>
+
+    @Query("SELECT COUNT(DISTINCT host) FROM lookups")
+    fun observeHosts(): Flow<Int>
+
+    @Query("DELETE FROM lookups")
+    suspend fun clear()
+
+    companion object {
+        const val KEEP_DAYS = 30L
+        const val KEEP_ROWS = 20_000
+    }
+}
+
 data class TypeCount(val type: String, val count: Int)
 
 @Dao
@@ -148,14 +201,15 @@ interface HistoryDao {
 }
 
 @Database(
-    entities = [QueuedEvent::class, HistoryEntry::class],
-    version = 2,
+    entities = [QueuedEvent::class, HistoryEntry::class, Lookup::class],
+    version = 3,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class EventDatabase : RoomDatabase() {
     abstract fun events(): EventDao
     abstract fun history(): HistoryDao
+    abstract fun lookups(): LookupDao
 
     companion object {
         fun create(context: Context): EventDatabase =

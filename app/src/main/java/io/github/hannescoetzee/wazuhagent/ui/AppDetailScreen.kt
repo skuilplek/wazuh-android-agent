@@ -47,6 +47,7 @@ import kotlinx.coroutines.launch
 fun AppDetailScreen(
     packageName: String,
     viewModel: AppsViewModel,
+    networkViewModel: NetworkViewModel,
     onBack: () -> Unit,
     onOpenProfile: () -> Unit,
     onOpenEvents: () -> Unit,
@@ -74,6 +75,7 @@ fun AppDetailScreen(
                 }
                 is Loadable.Ready -> Installed(state.value, onOpenProfile)
             }
+            AppNetworkCard(packageName, networkViewModel)
             AppEvents(events, onOpenEvents)
         }
     }

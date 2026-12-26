@@ -1,0 +1,13 @@
+Wazuh Android Agent
+Licensed under the GNU General Public License v3.0. See LICENSE.md.
+
+This product includes software developed by ybblab:
+
+  Jiumi (https://github.com/ybblab/Jiumi)
+  Copyright 2026 ybblab
+  Licensed under the Apache License, Version 2.0
+  (https://www.apache.org/licenses/LICENSE-2.0)
+
+  Used in app/src/main/java/io/github/hannescoetzee/wazuhagent/dns/:
+  - DnsPacket.kt and DnsTcp.kt, with only the package name changed
+  - DnsRecorderService.kt, adapted from DomainVpnService.kt

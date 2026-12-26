@@ -39,6 +39,12 @@ class EventTextTest {
     }
 
     @Test
+    fun describesUploads() = assertEquals(
+        EventText("Chat sent a lot in the background", "62 MB in 24 hours while not on screen, usually 3 MB a day"),
+        describe("background_upload", """{"package":"com.chat","label":"Chat","uploaded_mb":62,"average_mb":3}"""),
+    )
+
+    @Test
     fun describesUnlocks() {
         assertEquals(EventText("Failed unlock attempt", "4 in a row"), describe("unlock", """{"result":"failed","failed_attempts":4}"""))
         assertEquals(EventText("Phone unlocked", "After 1 failed attempt"), describe("unlock", """{"result":"success","failures_before":1}"""))

@@ -58,9 +58,9 @@ object Capabilities {
                 "Wi-Fi name and BSSID are not reported",
             ),
             Capability(
-                USAGE_ACCESS, "App activity (running apps)",
+                USAGE_ACCESS, "App activity (running apps and traffic)",
                 usageAccessGranted(context),
-                "Running apps are not reported",
+                "Running apps and unusual uploads are not reported",
             ),
             Capability(
                 BATTERY_UNRESTRICTED, "Run unrestricted in background",
