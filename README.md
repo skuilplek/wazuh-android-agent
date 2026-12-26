@@ -53,6 +53,15 @@ apps" or "install unknown apps" setting, so those are not listed. **Network**, o
 Status tab, shows what each app sent and received and, if you record them, the domains it looked
 up. These screens only read; they send nothing to the manager.
 
+**Changes made**, also opened from the Status tab, lists every app that is suspended or hidden, the
+organization policy and domain recording, each with its undo. On a Device Owner phone, an app's own
+screen can suspend, hide or uninstall it. The manager is told each time (rule 100277). What the
+manager suspended or hid can only be undone by the manager, and apps that came with the phone can
+only be changed by the manager.
+
+**Export logs** in Settings saves the events, apps, recorded domains and traffic as CSV files in one
+ZIP, in a place you choose. The file is not encrypted.
+
 ## Screenshots
 
 Taken on an Android 15 emulator. The app follows the phone's light or dark mode.

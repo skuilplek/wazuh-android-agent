@@ -38,3 +38,5 @@
 {"android":{"type":"app_risk","event_time":"2026-12-26T18:00:00+02:00","package":"com.example.tool","label":"Tool","sideloaded":true,"system_app":false,"risk":"sideloaded_messages","severity":"medium","detail":"Can read login codes","access":[],"dangerous_permissions":["android.permission.READ_SMS"]}}
 {"android":{"type":"background_upload","event_time":"2026-12-26T18:00:00+02:00","package":"com.example.chat","label":"Chat","sideloaded":false,"uploaded_mb":180,"average_mb":12,"window_hours":24}}
 {"android":{"type":"background_upload","event_time":"2026-12-26T18:00:00+02:00","package":"com.example.spy","label":"System Service","sideloaded":true,"uploaded_mb":640,"average_mb":0,"window_hours":24}}
+{"android":{"type":"response","event_time":"2026-12-26T18:05:00+02:00","command":"android-suspend","result":"ok","detail":"Suspended com.example.chat","origin":"phone","package":"com.example.chat"}}
+{"android":{"type":"response","event_time":"2026-12-26T18:06:00+02:00","command":"android-unsuspend","result":"denied","detail":"The manager set this, so only the manager can undo it","origin":"phone","package":"com.example.spy"}}

@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.CancellationSignal
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
+import io.github.hannescoetzee.wazuhagent.app
 import io.github.hannescoetzee.wazuhagent.collectors.Events
 import io.github.hannescoetzee.wazuhagent.queue.EventQueue
 import io.github.hannescoetzee.wazuhagent.service.AgentForegroundService
@@ -91,6 +92,32 @@ object DeviceCommands {
         }
     }
 
+    /**
+     * Runs [command] for a person using the phone. The manager is told, and what it did itself
+     * cannot be undone this way. Returns what to show and whether it worked.
+     */
+    suspend fun fromPhone(context: Context, queue: EventQueue, command: String, packageName: String): Pair<String, Boolean> = lock.withLock {
+        val restrictions = AppRestrictions(context)
+        val refusal = if (!DeviceOwner.isDeviceOwner(context)) "Not device owner"
+        else phoneRefusal(command, restrictions.isSystem(packageName), restrictions.of(packageName))
+        val outcome = if (refusal != null) {
+            CommandOutcome("denied", refusal, packageName)
+        } else {
+            try {
+                run(context, queue, ExecRequest(command, listOf(packageName), null), fromPhone = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error(e.message ?: e.javaClass.simpleName, packageName)
+            }
+        }
+        // Without an enrollment there is nobody to tell.
+        if (context.app.store.agentKey != null) {
+            queue.enqueue(response(command, outcome.result, outcome.detail, packageName, origin = "phone"))
+        }
+        outcome.detail to (outcome.result == "ok")
+    }
+
     private suspend fun wipe(context: Context, queue: EventQueue, request: ExecRequest) {
         if (WIPE_CONFIRM !in request.extraArgs) {
             queue.enqueue(response(request.command, "denied", "Wipe requires extra arg $WIPE_CONFIRM", null))
@@ -117,9 +144,11 @@ object DeviceCommands {
         }
     }
 
-    private suspend fun run(context: Context, queue: EventQueue, request: ExecRequest): CommandOutcome {
+    private suspend fun run(context: Context, queue: EventQueue, request: ExecRequest, fromPhone: Boolean = false): CommandOutcome {
         val packageName = packageNameFrom(request.extraArgs, request.alert)
-        return when (request.command) {
+        val restrictions = AppRestrictions(context)
+        val before = packageName?.let(restrictions::of)
+        val outcome = when (request.command) {
             "android-lock" -> lock(context, request.extraArgs)
             "android-locate" -> locate(context, queue)
             "android-suspend" -> changePackage(context, packageName) { dpm, admin, name ->
@@ -142,6 +171,8 @@ object DeviceCommands {
             "android-uninstall" -> changePackage(context, packageName) { _, _, name -> uninstall(context, name) }
             else -> CommandOutcome("error", "Unknown command", packageName)
         }
+        if (packageName != null && outcome.result == "ok") restrictions.record(packageName, fromPhone, before)
+        return outcome
     }
 
     private fun lock(context: Context, extraArgs: List<String>): CommandOutcome {
@@ -304,10 +335,11 @@ object DeviceCommands {
         put("command", "android-locate")
     }
 
-    private fun response(command: String, result: String, detail: String, packageName: String?) = Events.build("response") {
+    private fun response(command: String, result: String, detail: String, packageName: String?, origin: String = "manager") = Events.build("response") {
         put("command", command)
         put("result", result)
         put("detail", detail)
+        put("origin", origin)
         if (!packageName.isNullOrEmpty()) put("package", packageName)
     }
 

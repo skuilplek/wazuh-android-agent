@@ -263,6 +263,7 @@ The failed-unlock scenario needs a PIN lock and the agent's device admin turned 
 | 100274 | 5 | Device Owner command failed or was refused |
 | 100275 | 12 | Device wipe started |
 | 100276 | 8 | Device locked |
+| 100277 | 6 | Someone suspended, hid, restored or uninstalled an app in the agent on the phone, or was refused |
 | 100281 | 3 | Location sent for an android-locate command |
 | 100285 | 3 | Memory and process snapshot (about every 15 minutes) |
 | 100286 | 7 | Device is low on memory |
@@ -303,6 +304,7 @@ In **Discover** on `wazuh-alerts-*`, these queries cover the common questions:
 | Hash or host threat intel | `rule.id: (100226 or 100227)` |
 | Missing Android bulletin CVEs | `rule.id: 100228` |
 | Device Owner command results | `rule.id: (100273 or 100274 or 100275 or 100276)` |
+| Apps changed from the phone itself | `rule.groups: android_local_change` |
 
 `data.android.top_processes` on a rooted phone lists the processes using the most memory,
 for example `com.android.systemui 412MB`. Without root, `data.android.recent_apps` and

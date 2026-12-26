@@ -32,7 +32,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.hannescoetzee.wazuhagent.collectors.Capabilities
 import io.github.hannescoetzee.wazuhagent.collectors.Capability
+import io.github.hannescoetzee.wazuhagent.dns.DnsRecording
 import io.github.hannescoetzee.wazuhagent.ui.theme.AppIcons
 
 enum class Tab(val label: String) {
@@ -51,6 +53,9 @@ enum class Tab(val label: String) {
             SETTINGS -> Icons.Filled.Settings
         }
 }
+
+/** Screens opened from the Status tab. */
+enum class StatusPage { NETWORK, CHANGES }
 
 @Composable
 fun AppScaffold(
@@ -73,11 +78,6 @@ fun AppScaffold(
     var tab by rememberSaveable { mutableStateOf<Tab?>(null) }
     val apps by appsViewModel.apps.collectAsStateWithLifecycle()
     val riskyApps = remember(apps) { (apps as? Loadable.Ready)?.value.orEmpty().filter { it.risks.isNotEmpty() } }
-    // Also after returning from Android's settings, where an app may have been removed or a permission changed.
-    LifecycleResumeEffect(appsViewModel, tab) {
-        appsViewModel.refresh()
-        onPauseOrDispose { }
-    }
     LaunchedEffect(ui.loaded) {
         if (ui.loaded && tab == null) tab = if (ui.enrollment == null) Tab.SETTINGS else Tab.STATUS
     }
@@ -94,8 +94,19 @@ fun AppScaffold(
         tab = Tab.APPS
     }
 
-    // The Network screen covers the Status tab.
-    var openNetwork by rememberSaveable { mutableStateOf(false) }
+    // A screen that covers the Status tab.
+    var statusPage by rememberSaveable { mutableStateOf<StatusPage?>(null) }
+    val restrictions by viewModel.restrictions.collectAsStateWithLifecycle()
+    val appChanges by viewModel.appChanges.collectAsStateWithLifecycle()
+    val recordingDns by DnsRecording.running.collectAsStateWithLifecycle()
+    val deviceOwner = capabilities.any { it.name == Capabilities.DEVICE_OWNER && it.available }
+
+    // Also after returning from Android's settings, where an app may have been removed or a permission changed.
+    LifecycleResumeEffect(appsViewModel, tab, openApp, appChanges) {
+        appsViewModel.refresh()
+        viewModel.refreshRestrictions()
+        onPauseOrDispose { }
+    }
 
     val snackbar = remember { SnackbarHostState() }
     var snackIsError by remember { mutableStateOf(false) }
@@ -133,7 +144,7 @@ fun AppScaffold(
                         onClick = {
                             // A tab starts at its first page.
                             if (item == Tab.APPS) openApp = null
-                            if (item == Tab.STATUS) openNetwork = false
+                            if (item == Tab.STATUS) statusPage = null
                             tab = item
                         },
                         icon = {
@@ -151,14 +162,28 @@ fun AppScaffold(
             val current = tab ?: return@Box
             stateHolder.SaveableStateProvider(current.name) {
                 when (current) {
-                    Tab.STATUS -> if (openNetwork) {
-                        BackHandler { openNetwork = false }
-                        NetworkScreen(
-                            networkViewModel,
-                            onUsageAccess = permissions.usageAccess,
-                            onBack = { openNetwork = false },
-                            onOpenApp = { showApp(it, Tab.STATUS) },
-                        )
+                    Tab.STATUS -> if (statusPage != null) {
+                        val close = { statusPage = null }
+                        BackHandler(onBack = close)
+                        when (statusPage) {
+                            StatusPage.NETWORK -> NetworkScreen(
+                                networkViewModel,
+                                onUsageAccess = permissions.usageAccess,
+                                onBack = close,
+                                onOpenApp = { showApp(it, Tab.STATUS) },
+                            )
+                            StatusPage.CHANGES -> ChangesScreen(
+                                restrictions = restrictions,
+                                orgPolicy = ui.orgPolicy,
+                                recordingDns = recordingDns,
+                                onBack = close,
+                                onOpenApp = { showApp(it, Tab.STATUS) },
+                                onAppCommand = viewModel::controlApp,
+                                onOrgPolicyOff = { viewModel.setOrgPolicy(false) },
+                                onRecordingOff = { networkViewModel.setRecording(false) },
+                            )
+                            null -> Unit
+                        }
                     } else {
                         val events by viewModel.recentEvents.collectAsStateWithLifecycle()
                         val activity by viewModel.activity.collectAsStateWithLifecycle()
@@ -184,7 +209,8 @@ fun AppScaffold(
                             },
                             onOpenSettings = { tab = Tab.SETTINGS },
                             onOpenApp = { showApp(it, Tab.STATUS) },
-                            onOpenNetwork = { openNetwork = true },
+                            changes = restrictions.size + (if (ui.orgPolicy) 1 else 0) + (if (recordingDns) 1 else 0),
+                            onOpenPage = { statusPage = it },
                         )
                     }
                     Tab.EVENTS -> {
@@ -224,6 +250,10 @@ fun AppScaffold(
                                     appsViewModel,
                                     networkViewModel,
                                     onBack = closeApp,
+                                    deviceOwner = deviceOwner,
+                                    restriction = restrictions.find { it.packageName == packageName },
+                                    appChanges = appChanges,
+                                    onAppCommand = viewModel::controlApp,
                                     onOpenProfile = { openProfile = true },
                                     onOpenEvents = {
                                         viewModel.filterEvents { EventFilter(packageName = packageName) }
@@ -244,6 +274,7 @@ fun AppScaffold(
                         onForget = viewModel::forgetEnrollment,
                         onClearPassword = viewModel::clearSavedPassword,
                         onOrgPolicy = viewModel::setOrgPolicy,
+                        onExport = viewModel::export,
                     )
                 }
             }

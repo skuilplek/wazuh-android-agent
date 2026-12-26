@@ -561,6 +561,14 @@
     <group>android_response,</group>
   </rule>
 
+  <!-- Someone holding the phone suspended, hid or uninstalled an app in the agent, or tried to. -->
+  <rule id="100277" level="6">
+    <if_sid>100273</if_sid>
+    <field name="android.origin">^phone$</field>
+    <description>Android app control used on the phone: $(android.command) $(android.result): $(android.detail)</description>
+    <group>android_response,android_local_change,</group>
+  </rule>
+
   <rule id="100281" level="3">
     <if_sid>100200</if_sid>
     <field name="android.type">^location$</field>

@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -87,7 +88,8 @@ fun StatusScreen(
     onOpenEvents: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenApp: (String) -> Unit,
-    onOpenNetwork: () -> Unit,
+    changes: Int,
+    onOpenPage: (StatusPage) -> Unit,
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         ScreenHeader("Wazuh Agent", icon = AppIcons.Shield, trailingLabel = "v${DeviceInfo.appVersion}")
@@ -121,7 +123,16 @@ fun StatusScreen(
 
             if (ui.enrollment != null) ActivityCard(activity, activityRange, onActivityRange)
 
-            LinkCard(AppIcons.Dns, "Network", "Data and domains per app", onOpenNetwork)
+            LinkCard(AppIcons.Dns, "Network", "Data and domains per app") { onOpenPage(StatusPage.NETWORK) }
+            LinkCard(
+                Icons.Filled.Build,
+                "Changes made",
+                when (changes) {
+                    0 -> "Nothing on this phone was changed"
+                    1 -> "1 change you can review"
+                    else -> "$changes changes you can review"
+                },
+            ) { onOpenPage(StatusPage.CHANGES) }
 
             SectionCard(
                 title = "Recent events",

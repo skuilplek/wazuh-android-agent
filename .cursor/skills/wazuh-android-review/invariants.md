@@ -32,6 +32,7 @@ These are current behavior. A review finding is a change that breaks one, or a f
 - The location string sent to the manager is `android` and must not contain `:`.
 - `manager/rules/android_rules.xml` rule `100200` lists the known types: `posture`, `posture_finding`, `posture_change`, `package`, `package_inventory`, `package_summary`, `network`, `agent_log`, `unlock`, `agent_admin`, `security_log`, `network_log`, `process_snapshot`, `threat_intel`, `response`, `location`, `permission_change`, `app_risk`, `background_upload`. A new type or a renamed field is incomplete until a rule in `100200`–`100299` matches it.
 - `#!-execd` runs only `android-suspend`, `android-unsuspend`, `android-hide`, `android-unhide`, `android-clear`, `android-uninstall`, `android-lock`, `android-locate`, and `android-wipe`, and only when the app is Device Owner. Unknown commands are ignored. `android-wipe` runs only when the extra arguments include `confirm-wipe`. The handler does not start a shell. `#!-req` stays unsupported.
+- `DeviceCommands.fromPhone` is the only way a screen changes an app. It allows `PHONE_COMMANDS` on apps that did not come with the phone, never undoes what the manager did, and reports a `response` with `origin` `phone`. The check is in the command, not only in the screen.
 - `AppRisk.id` values are sent to the manager. Do not rename one. `PermissionCollector` reports existing risks on its first run, but a permission only as a change.
 - Rule IDs stay inside `100200`–`100299`.
 
@@ -47,4 +48,4 @@ These are current behavior. A review finding is a change that breaks one, or a f
 
 Do not recommend Hilt, Clean Architecture layers, Retrofit, OkHttp, Firebase, or a second networking stack. UI changes stay in the existing Compose tabs (`Status`, `Events`, `Apps`, `Permissions`, `Settings`), `MainViewModel`, `AppsViewModel` and `NetworkViewModel`. The bottom bar is full, so a new screen opens from `Status`.
 
-The app screens only read. `InstalledApps` and `PostureCollector.currentFindings` never enqueue an event.
+Apart from the buttons for app control, domain recording and organization policy, the app screens only read. `InstalledApps` and `PostureCollector.currentFindings` never enqueue an event.

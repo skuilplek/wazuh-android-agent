@@ -107,6 +107,9 @@ interface LookupDao {
     @Query("SELECT COUNT(DISTINCT host) FROM lookups")
     fun observeHosts(): Flow<Int>
 
+    @Query("SELECT * FROM lookups ORDER BY lastSeen DESC")
+    suspend fun all(): List<Lookup>
+
     @Query("DELETE FROM lookups")
     suspend fun clear()
 
@@ -180,6 +183,13 @@ interface EventDao {
 /** Reads for the app's screens. Nothing here changes what is sent. */
 @Dao
 interface HistoryDao {
+    /** Newest first, for reading all of it in parts. */
+    @Query(
+        "SELECT h.*, EXISTS(SELECT 1 FROM events e WHERE e.id = h.id) AS queued FROM history h " +
+            "WHERE h.id < :before ORDER BY h.id DESC LIMIT :limit",
+    )
+    suspend fun page(before: Long, limit: Int): List<HistoryEvent>
+
     /** Newest first. An empty [search] and a null [type] or [packageName] match everything. */
     @Query(
         "SELECT h.*, EXISTS(SELECT 1 FROM events e WHERE e.id = h.id) AS queued FROM history h " +

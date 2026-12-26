@@ -1,5 +1,8 @@
 package io.github.hannescoetzee.wazuhagent.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import io.github.hannescoetzee.wazuhagent.DeviceInfo
 import io.github.hannescoetzee.wazuhagent.collectors.Capabilities
 import io.github.hannescoetzee.wazuhagent.collectors.Capability
+import io.github.hannescoetzee.wazuhagent.export.LogExport
 import io.github.hannescoetzee.wazuhagent.ui.components.ScreenHeader
 import io.github.hannescoetzee.wazuhagent.ui.components.SectionCard
 import io.github.hannescoetzee.wazuhagent.ui.theme.WazuhThemeColors
@@ -70,6 +74,7 @@ fun SettingsScreen(
     onForget: () -> Unit,
     onClearPassword: () -> Unit,
     onOrgPolicy: (Boolean) -> Unit,
+    onExport: (Uri) -> Unit,
 ) {
     val byName = capabilities.associateBy { it.name }
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
@@ -119,6 +124,8 @@ fun SettingsScreen(
                 }
             }
 
+            ExportCard(onExport)
+
             Text(
                 "Wazuh Android Agent ${DeviceInfo.appVersion}",
                 style = MaterialTheme.typography.labelMedium,
@@ -127,6 +134,23 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun ExportCard(onExport: (Uri) -> Unit) {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { it?.let(onExport) }
+    SectionCard(title = "Export logs") {
+        Text(
+            "Saves the events, apps, recorded domains and traffic as CSV files in one ZIP. " +
+                "It is not encrypted and shows a lot about how this phone is used, so choose who gets it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(
+            onClick = { runCatching { picker.launch(LogExport.fileName()) } },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Export") }
     }
 }
 

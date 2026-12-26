@@ -1,16 +1,24 @@
 package io.github.hannescoetzee.wazuhagent.ui
 
 import android.app.Application
+import android.net.Uri
+import android.provider.DocumentsContract
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.hannescoetzee.wazuhagent.DeviceInfo
+import io.github.hannescoetzee.wazuhagent.admin.AppRestriction
+import io.github.hannescoetzee.wazuhagent.admin.AppRestrictions
+import io.github.hannescoetzee.wazuhagent.admin.DeviceCommands
 import io.github.hannescoetzee.wazuhagent.admin.OrgPolicy
 import io.github.hannescoetzee.wazuhagent.app
 import io.github.hannescoetzee.wazuhagent.collectors.CollectorManager
 import io.github.hannescoetzee.wazuhagent.collectors.PostureCollector
 import io.github.hannescoetzee.wazuhagent.collectors.PostureFinding
 import io.github.hannescoetzee.wazuhagent.collectors.PostureWorker
+import io.github.hannescoetzee.wazuhagent.export.LogExport
 import io.github.hannescoetzee.wazuhagent.queue.HistoryEvent
 import io.github.hannescoetzee.wazuhagent.queue.TypeCount
 import io.github.hannescoetzee.wazuhagent.service.AgentForegroundService
@@ -224,6 +232,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     message = failure?.message ?: if (enabled) "Organization policy is on." else "Organization policy is off.",
                     isError = failure != null,
                 )
+            }
+        }
+    }
+
+    private val _restrictions = MutableStateFlow<List<AppRestriction>>(emptyList())
+    /** Apps suspended or hidden on this phone. Always empty without Device Owner. */
+    val restrictions: StateFlow<List<AppRestriction>> = _restrictions.asStateFlow()
+
+    private val _appChanges = MutableStateFlow(0)
+    /** Goes up after every app command, so that an open app page reads the app again. */
+    val appChanges: StateFlow<Int> = _appChanges.asStateFlow()
+
+    fun refreshRestrictions() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { AppRestrictions(getApplication()).list() }
+                .onSuccess { _restrictions.value = it }
+                .onFailure { Log.w(TAG, "Could not read the restricted apps", it) }
+        }
+    }
+
+    /** Runs the commands in order and stops at the first that fails. Finishes even if the screen is closed. */
+    fun controlApp(commands: List<String>, packageName: String) {
+        val app = getApplication<Application>().app
+        app.appScope.launch(Dispatchers.IO) {
+            for (command in commands) {
+                val (detail, ok) = DeviceCommands.fromPhone(app, app.queue, command, packageName)
+                _ui.update { it.copy(message = detail, isError = !ok) }
+                if (!ok) break
+            }
+            refreshRestrictions()
+            _appChanges.update { it + 1 }
+        }
+    }
+
+    fun export(target: Uri) {
+        val context = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            val failure = runCatching {
+                val output = context.contentResolver.openOutputStream(target, "wt") ?: throw IOException("The file could not be opened")
+                LogExport(context).write(output)
+            }.onFailure {
+                if (it is CancellationException) throw it
+                Log.w(TAG, "Export failed", it)
+                runCatching { DocumentsContract.deleteDocument(context.contentResolver, target) }
+            }.exceptionOrNull()
+            _ui.update {
+                it.copy(message = if (failure == null) "Logs exported." else "Could not export the logs: ${failure.message}", isError = failure != null)
             }
         }
     }

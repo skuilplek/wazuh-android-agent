@@ -138,7 +138,8 @@ fun describeEvent(type: String, body: JSONObject, appLabel: (String) -> String? 
             ),
         )
         "response" -> EventText(
-            "Manager command: ${text("command").removePrefix("android-").ifEmpty { "unknown" }}",
+            (if (text("origin") == "phone") "Changed on this phone: " else "Manager command: ") +
+                "${text("command").removePrefix("android-").ifEmpty { "unknown" }}",
             joined(if (text("result") == "ok") "Done" else "Failed", text("detail")),
         )
         "location" -> EventText("Location sent to the manager", "Accurate to ${body.optInt("accuracy_m")} m")

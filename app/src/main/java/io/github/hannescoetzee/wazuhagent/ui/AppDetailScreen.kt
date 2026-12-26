@@ -33,8 +33,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.hannescoetzee.wazuhagent.admin.AppRestriction
 import io.github.hannescoetzee.wazuhagent.collectors.AppDetails
 import io.github.hannescoetzee.wazuhagent.collectors.AppRisk
+import io.github.hannescoetzee.wazuhagent.collectors.AppSource
 import io.github.hannescoetzee.wazuhagent.queue.HistoryEvent
 import io.github.hannescoetzee.wazuhagent.ui.components.AppIcon
 import io.github.hannescoetzee.wazuhagent.ui.components.CompactEventRow
@@ -49,6 +51,10 @@ fun AppDetailScreen(
     viewModel: AppsViewModel,
     networkViewModel: NetworkViewModel,
     onBack: () -> Unit,
+    deviceOwner: Boolean,
+    restriction: AppRestriction?,
+    appChanges: Int,
+    onAppCommand: (List<String>, String) -> Unit,
     onOpenProfile: () -> Unit,
     onOpenEvents: () -> Unit,
 ) {
@@ -56,8 +62,9 @@ fun AppDetailScreen(
     val eventFlow = remember(packageName) { viewModel.events(packageName) }
     val events by eventFlow.collectAsStateWithLifecycle(emptyList())
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     // Permissions may have been changed in Android's settings meanwhile.
-    LifecycleResumeEffect(packageName) {
+    LifecycleResumeEffect(packageName, restriction, appChanges) {
         val job = scope.launch { details = viewModel.details(packageName) }
         onPauseOrDispose { job.cancel() }
     }
@@ -70,10 +77,21 @@ fun AppDetailScreen(
         ) {
             when (val state = details) {
                 Loadable.Loading -> Loading()
-                Loadable.Missing -> SectionCard(packageName) {
-                    Text("This app is not installed any more.", style = MaterialTheme.typography.bodyMedium)
+                // Android treats a hidden app as not installed.
+                Loadable.Missing -> if (restriction != null) {
+                    AppControlCard(packageName, restriction.label, restriction, removable = true, onAppCommand)
+                } else {
+                    SectionCard(packageName) {
+                        Text("This app is not installed any more.", style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
-                is Loadable.Ready -> Installed(state.value, onOpenProfile)
+                is Loadable.Ready -> {
+                    Installed(state.value, onOpenProfile)
+                    val app = state.value.app
+                    if (deviceOwner && packageName != context.packageName) {
+                        AppControlCard(packageName, app.label, restriction, removable = app.source != AppSource.SYSTEM, onAppCommand)
+                    }
+                }
             }
             AppNetworkCard(packageName, networkViewModel)
             AppEvents(events, onOpenEvents)
