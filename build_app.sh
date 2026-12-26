@@ -2,8 +2,12 @@
 # Builds the Wazuh Android agent.
 #
 # Usage:
-#   ./build_app.sh            debug APK
-#   ./build_app.sh --release  release APK, tag v<versionName>, GitHub Release
+#   ./build_app.sh               debug APK
+#   ./build_app.sh --release     release APK, tag v<versionName>, GitHub Release
+#   ./build_app.sh --create-key  create the release signing key, once
+#
+# --release signs with the key in RELEASE_KEYSTORE (default ~/.wazuh-agent/release.p12) and asks
+# for its password, unless RELEASE_KEYSTORE_PASSWORD is set.
 #
 # --release uploads the Gradle APK and a second copy named wazuh-agent-release.apk.
 # The website links to that stable name:
@@ -16,15 +20,54 @@ cd "$ROOT"
 
 GRADLE_FILE="app/build.gradle.kts"
 STABLE_NAME="wazuh-agent-release.apk"
+KEY_ALIAS="wazuh-agent"
+export RELEASE_KEYSTORE="${RELEASE_KEYSTORE:-$HOME/.wazuh-agent/release.p12}"
+KEYTOOL="${JAVA_HOME:+$JAVA_HOME/bin/}keytool"
 
 usage() {
   cat <<'EOF'
-Usage: ./build_app.sh [--release]
+Usage: ./build_app.sh [--release | --create-key]
 
-  ./build_app.sh            Build the debug APK.
-  ./build_app.sh --release  Build the release APK, tag v<versionName> on the
-                            current commit, and publish a GitHub Release.
+  ./build_app.sh               Build the debug APK.
+  ./build_app.sh --create-key  Create the release signing key. Run it once and back it up.
+  ./build_app.sh --release     Build the release APK, tag v<versionName> on the
+                               current commit, and publish a GitHub Release.
 EOF
+}
+
+create_key() {
+  if [[ -e "$RELEASE_KEYSTORE" ]]; then
+    echo "${RELEASE_KEYSTORE} already exists. Not replacing it." >&2
+    exit 1
+  fi
+  (umask 077 && mkdir -p "$(dirname "$RELEASE_KEYSTORE")")
+  echo "Choose a password for the release key. It is not stored anywhere, so save it in a password manager."
+  # keytool asks for the password itself, so it never reaches the command line or shell history.
+  (umask 077 && "$KEYTOOL" -genkeypair -keystore "$RELEASE_KEYSTORE" -storetype PKCS12 \
+    -alias "$KEY_ALIAS" -keyalg RSA -keysize 4096 -sigalg SHA256withRSA -validity 18250 \
+    -dname "CN=Wazuh Android Agent")
+  echo
+  echo "Created ${RELEASE_KEYSTORE}."
+  echo "Back up the file and its password now. Without them installed phones cannot be updated,"
+  echo "and Device Owner phones need a factory reset."
+}
+
+# Fails before anything is tagged or pushed when the key or password is wrong.
+check_key() {
+  if [[ ! -f "$RELEASE_KEYSTORE" ]]; then
+    echo "No release key at ${RELEASE_KEYSTORE}. Run ./build_app.sh --create-key, or set RELEASE_KEYSTORE." >&2
+    exit 1
+  fi
+  if [[ -z "${RELEASE_KEYSTORE_PASSWORD:-}" ]]; then
+    read -r -s -p "Release key password: " RELEASE_KEYSTORE_PASSWORD
+    echo
+  fi
+  export RELEASE_KEYSTORE_PASSWORD
+  if ! "$KEYTOOL" -list -keystore "$RELEASE_KEYSTORE" -storepass:env RELEASE_KEYSTORE_PASSWORD \
+    -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+    echo "Could not open ${RELEASE_KEYSTORE}: wrong password, or no key named ${KEY_ALIAS}." >&2
+    exit 1
+  fi
 }
 
 read_version() {
@@ -47,6 +90,10 @@ case "${1:-}" in
     ;;
   --release)
     release=1
+    ;;
+  --create-key)
+    create_key
+    exit 0
     ;;
   -h|--help)
     usage
@@ -95,6 +142,8 @@ if git show-ref --verify --quiet "refs/tags/${tag}"; then
   exit 1
 fi
 
+check_key
+
 ./gradlew :app:assembleRelease
 
 versioned_apk="app/build/outputs/apk/release/wazuh-agent-${version_name}-release.apk"
@@ -105,6 +154,10 @@ fi
 
 stable_apk="app/build/outputs/apk/release/${STABLE_NAME}"
 cp "$versioned_apk" "$stable_apk"
+
+echo "Signing certificate checksum for the QR payload:"
+"$KEYTOOL" -exportcert -keystore "$RELEASE_KEYSTORE" -storepass:env RELEASE_KEYSTORE_PASSWORD -alias "$KEY_ALIAS" \
+  | openssl dgst -sha256 -binary | base64 | tr '+/' '-_' | tr -d '='
 
 echo "Pushing $(git rev-parse --abbrev-ref HEAD) and publishing ${tag}."
 git push origin HEAD

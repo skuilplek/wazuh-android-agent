@@ -80,6 +80,7 @@ echo "sdk.dir=$ANDROID_HOME" > local.properties
 
 ./gradlew :protocol:test          # protocol unit tests
 ./build_app.sh                    # debug APK
+./build_app.sh --create-key       # release signing key, once
 ./build_app.sh --release          # release APK, tag v<versionName>, GitHub Release
 ```
 
@@ -91,6 +92,15 @@ echo "sdk.dir=$ANDROID_HOME" > local.properties
 that commit. The release includes `wazuh-agent-<versionName>-release.apk` and
 `wazuh-agent-release.apk`. The install page and the QR payload use
 `https://github.com/skuilplek/wazuh-android-agent/releases/latest/download/wazuh-agent-release.apk`.
+
+Release APKs are signed with your own key. `--create-key` puts it in
+`~/.wazuh-agent/release.p12`, outside the repository, and asks for a password. `--release` asks
+for that password and prints the certificate checksum for the QR payload. Set
+`RELEASE_KEYSTORE` to keep the key elsewhere. **Back up the file and the password.** Android only
+installs updates signed with the same key, so without them installed phones cannot be updated and
+Device Owner phones need a factory reset. Running `assembleRelease` without the key, as CI does,
+builds an unsigned APK. A phone with an older build signed with the debug key has to uninstall it
+first.
 
 ## Install on the phone
 

@@ -11,3 +11,5 @@ captures/
 *.keystore
 cve-lite-scan-*.json
 __pycache__/
+*.jks
+*.p12

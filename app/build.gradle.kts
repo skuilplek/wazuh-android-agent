@@ -5,6 +5,12 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// Set by build_app.sh --release. Without them the release APK is unsigned, never debug-signed:
+// Android only installs an update signed with the same key, so a public release must not depend
+// on one computer's debug key.
+val releaseKeystore: String? = System.getenv("RELEASE_KEYSTORE")?.takeIf { it.isNotEmpty() }
+val releaseKeystorePassword: String? = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+
 android {
     namespace = "io.github.hannescoetzee.wazuhagent"
     compileSdk = 35
@@ -17,12 +23,22 @@ android {
         versionName = "1.0.0"
     }
 
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = rootProject.file(releaseKeystore)
+                storePassword = releaseKeystorePassword
+                keyAlias = "wazuh-agent"
+                keyPassword = releaseKeystorePassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Sideloaded personal build: sign release with the debug key unless a real one is configured.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
