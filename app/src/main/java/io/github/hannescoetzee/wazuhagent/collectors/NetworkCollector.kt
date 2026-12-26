@@ -20,10 +20,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.net.Inet6Address
+import java.net.InetAddress
 
 /**
  * Reports the default network whenever its identity changes: transport, VPN, addresses,
- * DNS and (with location permission) the Wi-Fi network name and security type.
+ * DNS and (with location permission) the Wi-Fi network name and security type. IPv6 addresses
+ * only count by their network, see [addressIdentity].
  *
  * The agent's own DNS recording is a VPN too, and Android names it as the agent's network even
  * though it leaves the agent out. The network underneath is reported then, so that the VPN rules
@@ -106,8 +109,11 @@ class NetworkCollector(
         val below = DnsRecording.networkNow.value.takeIf {
             DnsRecording.running.value && capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
         }
-        val snapshot = if (below != null) snapshot(cm.getNetworkCapabilities(below), cm.getLinkProperties(below)) else snapshot(capabilities, link)
-        val identity = snapshot.toString()
+        val lp = if (below != null) cm.getLinkProperties(below) else link
+        val snapshot = snapshot(if (below != null) cm.getNetworkCapabilities(below) else capabilities, lp)
+        val identity = JSONObject(snapshot.toString()).apply {
+            if (has("addresses")) put("addresses", Events.array(addressIdentity(lp?.linkAddresses.orEmpty().map { it.address })))
+        }.toString()
         if (identity == prefs.getString(KEY_LAST, null)) return
         prefs.edit { putString(KEY_LAST, identity) }
         queue.enqueue(Events.build("network") { snapshot.keys().forEach { put(it, snapshot.get(it)) } })
@@ -196,3 +202,15 @@ class NetworkCollector(
         const val SETTLE_MS = 3_000L
     }
 }
+
+/**
+ * [addresses] without the parts that change while the phone stays on the same network. Android
+ * replaces its IPv6 privacy addresses every day or so, but only the last 64 bits differ.
+ */
+internal fun addressIdentity(addresses: List<InetAddress>): List<String> = addresses.map { address ->
+    if (address is Inet6Address) {
+        address.address.take(8).chunked(2).joinToString(":", postfix = "::/64") { (high, low) -> "%02x%02x".format(high, low) }
+    } else {
+        address.hostAddress.orEmpty()
+    }
+}.distinct().sorted()

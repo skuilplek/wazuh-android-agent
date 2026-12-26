@@ -33,10 +33,10 @@ class PackageReader(context: Context) {
         }.getOrDefault(false)
     }
 
-    fun installedPackages(): List<PackageInfo> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(packageFlags().toLong()))
+    fun installedPackages(flags: Int = packageFlags()): List<PackageInfo> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(flags.toLong()))
     } else {
-        @Suppress("DEPRECATION") pm.getInstalledPackages(packageFlags())
+        @Suppress("DEPRECATION") pm.getInstalledPackages(flags)
     }
 
     fun packageInfo(name: String): PackageInfo? = runCatching {
@@ -84,6 +84,9 @@ class PackageReader(context: Context) {
         info.applicationInfo?.let { runCatching { pm.getApplicationLabel(it).toString() }.getOrNull() } ?: info.packageName
 
     fun isSystem(info: PackageInfo) = (info.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_SYSTEM != 0
+
+    fun asksToInstallApps(info: PackageInfo): Boolean =
+        info.requestedPermissions?.contains(android.Manifest.permission.REQUEST_INSTALL_PACKAGES) == true
 
     fun versionCode(info: PackageInfo): Long =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()

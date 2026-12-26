@@ -26,6 +26,7 @@ import io.github.hannescoetzee.wazuhagent.service.AgentState
 import io.github.hannescoetzee.wazuhagent.service.Enroller
 import io.github.hannescoetzee.wazuhagent.storage.ManagerConfig
 import io.github.hannescoetzee.wazuhagent.storage.enrollmentPassword
+import io.github.hannescoetzee.wazuhagent.storage.validatedCertPin
 import io.github.hannescoetzee.wazuhagent.storage.validatedManagerConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -55,6 +56,7 @@ data class SetupForm(
     val agentName: String = DeviceInfo.defaultAgentName(),
     val groups: String = "",
     val keepaliveSeconds: String = "60",
+    val certPin: String = "",
 )
 
 data class EnrollmentInfo(
@@ -69,6 +71,7 @@ private data class Loaded(
     val enrollment: EnrollmentInfo?,
     val agentEnabled: Boolean,
     val orgPolicy: Boolean,
+    val pinnedHost: String?,
 )
 
 data class UiState(
@@ -82,8 +85,11 @@ data class UiState(
     val loaded: Boolean = false,
     /** Host with a password stored for a later enrollment. The password itself is never shown. */
     val savedPasswordHost: String? = null,
+    /** Host whose certificate fingerprint is stored. */
+    val savedPinHost: String? = null,
 ) {
     val hasSavedPassword: Boolean get() = form.host.trim().equals(savedPasswordHost, ignoreCase = true)
+    val hasSavedPin: Boolean get() = form.host.trim().equals(savedPinHost, ignoreCase = true)
 }
 
 /** What the Events screen shows. [limit] grows as the list is scrolled. */
@@ -143,7 +149,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) {
-                Loaded(store.config, enrollmentInfo(), store.agentEnabled, OrgPolicy.isEnabled(getApplication()))
+                Loaded(store.config, enrollmentInfo(), store.agentEnabled, OrgPolicy.isEnabled(getApplication()), store.pinnedHost)
             }
             if (loaded.enrollment != null && loaded.agentEnabled) AgentForegroundService.start(getApplication())
             _ui.update { state ->
@@ -154,6 +160,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     orgPolicy = loaded.orgPolicy,
                     loaded = true,
                     savedPasswordHost = loaded.config.passwordHost(),
+                    savedPinHost = loaded.pinnedHost,
                 )
             }
         }
@@ -162,20 +169,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateForm(transform: (SetupForm) -> SetupForm) = _ui.update { it.copy(form = transform(it.form), message = null) }
 
     fun enroll() {
-        val config = validatedConfig() ?: return
+        val (config, certPin) = validatedSettings() ?: return
         _ui.update { it.copy(busy = true, message = "Enrolling with ${config.host}:${config.enrollPort}…", isError = false) }
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    Enroller.enroll(getApplication(), config.copy(password = enrollmentPassword(config.host, config.password, store.config)))
+                    Enroller.enroll(
+                        getApplication(),
+                        config.copy(password = enrollmentPassword(config.host, config.password, store.config)),
+                        certPin,
+                    )
                 }
             }
             result.onSuccess { enrolled ->
                 _ui.update {
                     it.copy(
                         busy = false,
-                        form = it.form.copy(password = ""),
+                        form = it.form.copy(password = "", certPin = ""),
                         savedPasswordHost = null,
+                        savedPinHost = store.pinnedHost,
                         enrollment = enrollmentInfo(),
                         agentEnabled = true,
                         message = "Enrolled as agent ${enrolled.key.id}. Agent started.",
@@ -189,15 +201,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveSettings() {
-        val config = validatedConfig() ?: return
+        val (config, certPin) = validatedSettings() ?: return
         viewModelScope.launch(Dispatchers.IO) {
+            certPin?.let { store.savePin(config.host, it) }
             store.config = config.copy(password = enrollmentPassword(config.host, config.password, store.config))
             val passwordHost = store.config.passwordHost()
             _ui.update {
                 it.copy(
                     // Once stored it is not shown again. An enrolled phone does not store it.
-                    form = if (passwordHost != null) it.form.copy(password = "") else it.form,
+                    form = (if (passwordHost != null) it.form.copy(password = "") else it.form).copy(certPin = ""),
                     savedPasswordHost = passwordHost,
+                    savedPinHost = store.pinnedHost,
+                    enrollment = enrollmentInfo(),
                     message = "Settings saved. Restart the agent to apply.",
                     isError = false,
                 )
@@ -327,7 +342,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             PostureWorker.cancel(getApplication())
             CollectorManager.resetState(getApplication())
             _ui.update {
-                it.copy(enrollment = null, agentEnabled = false, message = "Enrollment removed from this phone.", isError = false)
+                it.copy(enrollment = null, savedPinHost = null, agentEnabled = false, message = "Enrollment removed from this phone.", isError = false)
             }
         }
     }
@@ -335,15 +350,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun showError(message: String) = _ui.update { it.copy(message = message, isError = true) }
 
     /** Shows the first problem and returns null, or writes the cleaned-up values back into the form. */
-    private fun validatedConfig(): ManagerConfig? {
-        val config = try {
-            _ui.value.form.toConfig()
+    private fun validatedSettings(): Pair<ManagerConfig, String?>? {
+        val form = _ui.value.form
+        val (config, certPin) = try {
+            form.toConfig() to validatedCertPin(form.certPin)
         } catch (e: IllegalArgumentException) {
             showError(e.message ?: "Invalid settings")
             return null
         }
-        _ui.update { it.copy(form = config.toForm().copy(password = config.password)) }
-        return config
+        _ui.update { it.copy(form = config.toForm().copy(password = config.password, certPin = certPin.orEmpty())) }
+        return config to certPin
     }
 
     private fun enrollmentInfo(): EnrollmentInfo? = store.agentKey?.let {

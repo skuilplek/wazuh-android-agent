@@ -81,16 +81,20 @@ class SecureStore(context: Context) {
         get() = prefs.getString(K_AGENT_VERSION, null)
         set(value) = prefs.edit { putString(K_AGENT_VERSION, value) }
 
-    /** SHA-256 of the authd certificate, seen at first enrollment or given in the QR code. */
+    /** SHA-256 of the authd certificate, seen at first enrollment or given in Settings or the QR code. */
     val pinnedCertSha256: String?
         get() = prefs.getString(K_CERT_PIN, null)
 
+    /** The manager [pinnedCertSha256] belongs to, or null without a pin. */
+    val pinnedHost: String?
+        get() {
+            if (pinnedCertSha256.isNullOrEmpty()) return null
+            // Pins saved before the host was stored belong to the enrolled manager.
+            return prefs.getString(K_CERT_PIN_HOST, null) ?: config?.host?.takeIf { agentKey != null }
+        }
+
     /** The pin an enrollment with [host] must match, or null to trust the first certificate. */
-    fun pinFor(host: String): String? {
-        // Pins saved before the host was stored belong to the enrolled manager.
-        val pinnedHost = prefs.getString(K_CERT_PIN_HOST, null) ?: config?.host?.takeIf { agentKey != null }
-        return pinForHost(host, pinnedCertSha256, pinnedHost)
-    }
+    fun pinFor(host: String): String? = pinForHost(host, pinnedCertSha256, pinnedHost)
 
     fun savePin(host: String, certSha256: String) = prefs.edit(commit = true) {
         putString(K_CERT_PIN, certSha256)

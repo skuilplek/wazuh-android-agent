@@ -147,7 +147,7 @@ class PackageCollector(private val context: Context, private val queue: EventQue
             put("first_install_time", info.firstInstallTime)
             put("last_update_time", info.lastUpdateTime)
             put("dangerous_permissions", Events.array(dangerous))
-            put("can_install_packages", info.requestedPermissions?.contains(android.Manifest.permission.REQUEST_INSTALL_PACKAGES) == true)
+            put("can_install_packages", reader.asksToInstallApps(info))
             currentSigner(signers, reader.multipleSigners(info))?.let { put("signer_sha256", it) }
             if (signers.isNotEmpty()) put("signers", Events.array(signers))
             if (hashApk) sha256File(app?.sourceDir)?.let { put("apk_sha256", it) }
