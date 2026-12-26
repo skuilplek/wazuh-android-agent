@@ -206,7 +206,7 @@ The failed-unlock scenario needs a PIN lock and the agent's device admin turned 
 | 100206 | 5 | App used the location or clipboard in the background, or was refused a sensor repeatedly (deep monitoring) |
 | 100207 | 8 | App used the microphone or camera in the background, or captured the screen (deep monitoring) |
 | 100208 | 12 | The same by a sideloaded app |
-| 100210 | 3 | Posture report (every change, at least every 6 hours) |
+| 100210 | 3 | Posture report (every change, at least every 6 hours). The checks below alert once, when they start to fail or their value changes |
 | 100212 | 10 | No screen lock |
 | 100213 | 10 | Storage encryption inactive or unsupported |
 | 100214 | 12 | Root indicators found |

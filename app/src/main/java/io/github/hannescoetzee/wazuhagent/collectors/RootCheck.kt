@@ -35,9 +35,18 @@ object RootCheck {
     )
 }
 
-internal fun readSystemProperty(name: String): String = runCatching {
-    val process = ProcessBuilder("getprop", name).redirectErrorStream(true).start()
-    val value = process.inputStream.bufferedReader().use { it.readText().trim() }
-    if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly()
-    value
+internal fun readSystemProperty(name: String): String = shortOutput(listOf("getprop", name), timeoutMs = 2_000)
+
+/**
+ * What [command] prints, or nothing when it fails or takes too long. Waits before reading, because
+ * a read only returns once the command ends. The output must fit the pipe buffer.
+ */
+internal fun shortOutput(command: List<String>, timeoutMs: Long): String = runCatching {
+    val process = ProcessBuilder(command).redirectErrorStream(true).start()
+    if (process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
+        process.inputStream.bufferedReader().use { it.readText().trim() }
+    } else {
+        process.destroyForcibly()
+        ""
+    }
 }.getOrDefault("")

@@ -23,6 +23,16 @@ GRADLE_FILE="app/build.gradle.kts"
 STABLE_NAME="wazuh-agent-release.apk"
 export RELEASE_KEY_ALIAS="${RELEASE_KEY_ALIAS:-wazuh-agent}"
 export RELEASE_KEYSTORE="${RELEASE_KEYSTORE:-$HOME/.wazuh-agent/release.p12}"
+
+# The build needs JDK 17. Without JAVA_HOME, macOS may pick an older Java, so use Homebrew's JDK 17.
+if [[ -z "${JAVA_HOME:-}" ]]; then
+  for jdk in /opt/homebrew/opt/openjdk@17 /usr/local/opt/openjdk@17; do
+    if [[ -x "$jdk/libexec/openjdk.jdk/Contents/Home/bin/java" ]]; then
+      export JAVA_HOME="$jdk/libexec/openjdk.jdk/Contents/Home"
+      break
+    fi
+  done
+fi
 KEYTOOL="${JAVA_HOME:+$JAVA_HOME/bin/}keytool"
 
 usage() {

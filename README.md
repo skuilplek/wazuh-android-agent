@@ -147,7 +147,9 @@ one, so a typo in one name does not quietly produce an unsigned APK. Debug build
 2. Run `$ANDROID_HOME/platform-tools/adb install -r app/build/outputs/apk/debug/wazuh-agent-*-debug.apk`.
 3. Open **Wazuh Agent**. It opens on the **Settings** tab until the phone is enrolled. Enter
    the manager address, add the enrollment password if the manager uses one, then tap
-   **Enroll**. The password is deleted from the phone once it is enrolled, so type it again to
+   **Enroll**. To check the manager on the first enrollment too, also enter the SHA-256 of its
+   certificate, from `openssl x509 -in /var/ossec/etc/sslmanager.cert -noout -fingerprint -sha256`
+   (the part after `=`). Without it the app trusts the first certificate it sees. The password is deleted from the phone once it is enrolled, so type it again to
    re-enroll.
 4. Allow the notification, and allow the app to run unrestricted in the background so
    Android does not kill the connection. While the agent is running it holds a wake lock

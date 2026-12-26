@@ -13,10 +13,10 @@ import io.github.hannescoetzee.wazuhagent.storage.ManagerConfig
 object Enroller {
     /**
      * Blocking network call; run it off the main thread. Saves the key and starts the agent.
-     * A host with a saved pin, from the QR code or an earlier enrollment, must present that
-     * certificate.
+     * The manager must present the certificate [certPin] names, or else the one saved for its host
+     * by the QR code, Settings or an earlier enrollment.
      */
-    fun enroll(context: Context, config: ManagerConfig): EnrollmentResult {
+    fun enroll(context: Context, config: ManagerConfig, certPin: String? = null): EnrollmentResult {
         val store = context.app.store
         val request = EnrollmentRequest(
             host = config.host,
@@ -24,7 +24,7 @@ object Enroller {
             agentName = config.agentName,
             password = config.password.ifEmpty { null },
             groups = config.groups.ifBlank { null },
-            pinnedCertSha256 = store.pinFor(config.host),
+            pinnedCertSha256 = certPin ?: store.pinFor(config.host),
         )
         val enrolled = Enrollment.enrollNegotiatingVersion(request)
         AgentForegroundService.stop(context)

@@ -290,6 +290,21 @@ private fun ManagerCard(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         )
         OutlinedTextField(
+            value = form.certPin, onValueChange = { v -> onFormChange { it.copy(certPin = v) } },
+            label = { Text("Manager certificate SHA-256 (optional)") }, singleLine = true,
+            supportingText = {
+                Text(
+                    if (ui.hasSavedPin) {
+                        "Leave empty to keep the saved fingerprint for this manager."
+                    } else {
+                        "Enrollment is refused if the manager's certificate differs. Leave empty to trust the first one seen."
+                    },
+                )
+            },
+            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+        )
+        OutlinedTextField(
             value = form.agentName, onValueChange = { v -> onFormChange { it.copy(agentName = v) } },
             label = { Text("Agent name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
         )

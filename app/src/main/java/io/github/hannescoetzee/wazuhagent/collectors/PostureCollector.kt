@@ -17,12 +17,14 @@ import java.time.temporal.ChronoUnit
 
 /**
  * Device security posture. When any tracked value changes, and at least every
- * [HEARTBEAT_MS], this sends one `posture` report, one `posture_finding` per failing check
+ * [HEARTBEAT_MS], this sends one `posture` report, one `posture_finding` per newly failing check
  * and one `posture_change` per changed sensitive list. The manager raises a single alert per
- * event, so each problem needs its own event to be seen.
+ * event, so each problem needs its own event to be seen. A check that keeps failing is not sent
+ * again; the `posture` report still has its value.
  */
 class PostureCollector(private val context: Context) {
     private val prefs = context.getSharedPreferences("posture_state", Context.MODE_PRIVATE)
+    private val reader = PackageReader(context)
 
     suspend fun collectAndReport(queue: EventQueue, force: Boolean = false) = lock.withLock {
         val snapshot = snapshot()
@@ -40,12 +42,13 @@ class PostureCollector(private val context: Context) {
                 put("first_report", previous == null)
             },
         )
-        findings(snapshot).forEach { (check, detail) ->
+        newFindings(previous, snapshot, changed).forEach { (check, detail) ->
             queue.enqueue(
                 Events.build("posture_finding") {
                     put("check", check)
                     put("detail", detail)
-                    put("new", changed.any { it in CHECK_FIELDS.getValue(check) })
+                    // Always true. Older versions also sent known findings, with false.
+                    put("new", true)
                 },
             )
         }
@@ -70,26 +73,7 @@ class PostureCollector(private val context: Context) {
     }
 
     /** The checks failing right now, without reporting anything. */
-    fun currentFindings(): List<PostureFinding> = findings(snapshot()).map { (check, detail) -> PostureFinding(check, detail) }
-
-    /** Failing checks as check id to human-readable detail. */
-    private fun findings(s: JSONObject): List<Pair<String, String>> = buildList {
-        if (!s.optBoolean("device_secure", true)) add("screen_lock" to "No PIN, pattern or password is set")
-        s.optString("encryption").takeIf { it == "inactive" || it == "unsupported" }
-            ?.let { add("encryption" to "Storage encryption is $it") }
-        if (s.optBoolean("rooted")) add("root" to "Root indicators: ${jsonList(s.optJSONArray("root_indicators")).joinToString()}")
-        if (s.optBoolean("adb_wifi_enabled")) add("adb_wifi" to "Wireless debugging is enabled")
-        if (s.optBoolean("adb_enabled")) add("adb" to "USB debugging is enabled")
-        if (s.optBoolean("developer_options")) add("developer_options" to "Developer options are enabled")
-        s.optLong("security_patch_age_days", -1).takeIf { it > PATCH_MAX_AGE_DAYS }
-            ?.let { add("security_patch" to "Security patch ${s.optString("security_patch")} is $it days old") }
-        s.optString("verified_boot_state").takeIf { it == "orange" || it == "yellow" || it == "red" }
-            ?.let { add("verified_boot" to "Verified boot state is $it") }
-        if (s.optBoolean("emulator")) add("emulator" to "Running on an emulator")
-    }
-
-    private fun jsonList(array: org.json.JSONArray?): List<String> =
-        if (array == null) emptyList() else (0 until array.length()).map { array.optString(it) }
+    fun currentFindings(): List<PostureFinding> = postureFindings(snapshot())
 
     fun snapshot(): JSONObject {
         val keyguard = context.getSystemService(KeyguardManager::class.java)
@@ -162,18 +146,12 @@ class PostureCollector(private val context: Context) {
      * Apps that can ask to install other apps. Their per-app "install unknown apps" toggle is
      * not readable without system privileges, so this is the closest non-root signal.
      */
-    private fun sideloadCapableApps(): List<String> {
-        val pm = context.packageManager
-        return runCatching {
-            pm.getInstalledPackages(PackageManager.GET_PERMISSIONS)
-                .filter { pkg ->
-                    val system = (pkg.applicationInfo?.flags ?: 0) and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0
-                    !system && pkg.requestedPermissions?.contains(android.Manifest.permission.REQUEST_INSTALL_PACKAGES) == true
-                }
-                .map { it.packageName }
-                .sorted()
-        }.getOrDefault(emptyList())
-    }
+    private fun sideloadCapableApps(): List<String> = runCatching {
+        reader.installedPackages(PackageManager.GET_PERMISSIONS)
+            .filter { !reader.isSystem(it) && reader.asksToInstallApps(it) }
+            .map { it.packageName }
+            .sorted()
+    }.getOrDefault(emptyList())
 
     private fun secureList(key: String): List<String> = runCatching {
         Settings.Secure.getString(context.contentResolver, key).orEmpty()
@@ -191,20 +169,8 @@ class PostureCollector(private val context: Context) {
         private const val KEY_LAST = "last_snapshot"
         private const val KEY_LAST_SENT = "last_sent"
         const val HEARTBEAT_MS = 6 * 60 * 60 * 1000L
-        private const val PATCH_MAX_AGE_DAYS = 90L
         private val VOLATILE_FIELDS = setOf("security_patch_age_days")
         private val WATCHED_LISTS = setOf("accessibility_services", "device_admins", "notification_listeners", "sideload_capable_apps")
-        private val CHECK_FIELDS = mapOf(
-            "screen_lock" to setOf("device_secure"),
-            "encryption" to setOf("encryption"),
-            "root" to setOf("rooted", "root_indicators"),
-            "adb_wifi" to setOf("adb_wifi_enabled"),
-            "adb" to setOf("adb_enabled"),
-            "developer_options" to setOf("developer_options"),
-            "security_patch" to setOf("security_patch"),
-            "verified_boot" to setOf("verified_boot_state"),
-            "emulator" to setOf("emulator"),
-        )
 
         /** The service, the settings observer and the periodic worker may all trigger a run. */
         private val lock = Mutex()
@@ -213,3 +179,50 @@ class PostureCollector(private val context: Context) {
 
 /** One failing posture check. [check] is the id sent in `posture_finding`. */
 data class PostureFinding(val check: String, val detail: String)
+
+private const val PATCH_MAX_AGE_DAYS = 90L
+
+/** The snapshot fields behind each check. */
+private val CHECK_FIELDS = mapOf(
+    "screen_lock" to setOf("device_secure"),
+    "encryption" to setOf("encryption"),
+    "root" to setOf("rooted", "root_indicators"),
+    "adb_wifi" to setOf("adb_wifi_enabled"),
+    "adb" to setOf("adb_enabled"),
+    "developer_options" to setOf("developer_options"),
+    "security_patch" to setOf("security_patch"),
+    "verified_boot" to setOf("verified_boot_state"),
+    "emulator" to setOf("emulator"),
+)
+
+/** The checks that fail in a snapshot. */
+internal fun postureFindings(s: JSONObject): List<PostureFinding> = buildList {
+    fun fail(check: String, detail: String) = add(PostureFinding(check, detail))
+    if (!s.optBoolean("device_secure", true)) fail("screen_lock", "No PIN, pattern or password is set")
+    s.optString("encryption").takeIf { it == "inactive" || it == "unsupported" }
+        ?.let { fail("encryption", "Storage encryption is $it") }
+    if (s.optBoolean("rooted")) fail("root", "Root indicators: ${jsonList(s.optJSONArray("root_indicators")).joinToString()}")
+    if (s.optBoolean("adb_wifi_enabled")) fail("adb_wifi", "Wireless debugging is enabled")
+    if (s.optBoolean("adb_enabled")) fail("adb", "USB debugging is enabled")
+    if (s.optBoolean("developer_options")) fail("developer_options", "Developer options are enabled")
+    s.optLong("security_patch_age_days", -1).takeIf { it > PATCH_MAX_AGE_DAYS }
+        ?.let { fail("security_patch", "Security patch ${s.optString("security_patch")} is $it days old") }
+    s.optString("verified_boot_state").takeIf { it == "orange" || it == "yellow" || it == "red" }
+        ?.let { fail("verified_boot", "Verified boot state is $it") }
+    if (s.optBoolean("emulator")) fail("emulator", "Running on an emulator")
+}
+
+/**
+ * The failing checks the manager has not been told about: all of them without a [previous]
+ * snapshot, then those that did not fail before or whose values changed. The age of a security
+ * patch passes the limit without any value changing, so [changed] alone is not enough.
+ */
+internal fun newFindings(previous: JSONObject?, current: JSONObject, changed: List<String>): List<PostureFinding> {
+    val known = previous?.let { before -> postureFindings(before).map { it.check }.toSet() }.orEmpty()
+    return postureFindings(current).filter { finding ->
+        finding.check !in known || changed.any { it in CHECK_FIELDS.getValue(finding.check) }
+    }
+}
+
+private fun jsonList(array: org.json.JSONArray?): List<String> =
+    if (array == null) emptyList() else (0 until array.length()).map { array.optString(it) }

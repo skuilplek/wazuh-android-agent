@@ -114,7 +114,7 @@ class InstalledApps(private val context: Context) {
             permissions = reader.grantedDangerousPermissions(info)
                 .map { GrantedPermission(it.removePrefix("android.permission."), permissionLabel(it)) }
                 .sortedBy { it.label },
-            asksToInstallApps = info.requestedPermissions?.contains(android.Manifest.permission.REQUEST_INSTALL_PACKAGES) == true,
+            asksToInstallApps = reader.asksToInstallApps(info),
         )
     }
 
