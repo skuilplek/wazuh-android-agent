@@ -39,6 +39,7 @@ enum class Tab(val label: String) {
     STATUS("Status"),
     EVENTS("Events"),
     APPS("Apps"),
+    PERMISSIONS("Permissions"),
     SETTINGS("Settings");
 
     val icon: ImageVector
@@ -46,6 +47,7 @@ enum class Tab(val label: String) {
             STATUS -> AppIcons.VerifiedUser
             EVENTS -> Icons.AutoMirrored.Filled.List
             APPS -> AppIcons.Apps
+            PERMISSIONS -> AppIcons.Key
             SETTINGS -> Icons.Filled.Settings
         }
 }
@@ -68,6 +70,13 @@ fun AppScaffold(
     }
 
     var tab by rememberSaveable { mutableStateOf<Tab?>(null) }
+    val apps by appsViewModel.apps.collectAsStateWithLifecycle()
+    val riskyApps = remember(apps) { (apps as? Loadable.Ready)?.value.orEmpty().filter { it.risks.isNotEmpty() } }
+    // Also after returning from Android's settings, where an app may have been removed or a permission changed.
+    LifecycleResumeEffect(appsViewModel, tab) {
+        appsViewModel.refresh()
+        onPauseOrDispose { }
+    }
     LaunchedEffect(ui.loaded) {
         if (ui.loaded && tab == null) tab = if (ui.enrollment == null) Tab.SETTINGS else Tab.STATUS
     }
@@ -97,7 +106,7 @@ fun AppScaffold(
         viewModel.consumeMessage(message)
     }
 
-    val attentionCount = findings.size + capabilities.missingGrantable(suPresent).size
+    val attentionCount = findings.size + riskyApps.size + capabilities.missingGrantable(suPresent).size
     val stateHolder = rememberSaveableStateHolder()
 
     Scaffold(
@@ -148,6 +157,7 @@ fun AppScaffold(
                             capabilities = capabilities,
                             suPresent = suPresent,
                             findings = findings,
+                            riskyApps = riskyApps,
                             events = events,
                             activity = activity,
                             activityRange = activityRange,
@@ -160,6 +170,7 @@ fun AppScaffold(
                                 tab = Tab.EVENTS
                             },
                             onOpenSettings = { tab = Tab.SETTINGS },
+                            onOpenApp = { showApp(it, Tab.STATUS) },
                         )
                     }
                     Tab.EVENTS -> {
@@ -207,6 +218,7 @@ fun AppScaffold(
                             }
                         }
                     }
+                    Tab.PERMISSIONS -> PermissionsScreen(appsViewModel, onOpenApp = { showApp(it, Tab.PERMISSIONS) })
                     Tab.SETTINGS -> SettingsScreen(
                         ui = ui,
                         capabilities = capabilities,

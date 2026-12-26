@@ -198,6 +198,11 @@ The failed-unlock scenario needs a PIN lock and the agent's device admin turned 
 
 | ID | Level | Fires on |
 |----|-------|----------|
+| 100201 | 3 | App gained or lost a dangerous permission |
+| 100202 | 6 | User app gained SMS, call log, contacts, camera, microphone or background location |
+| 100203 | 9 | The same, for an app from outside an app store |
+| 100204 | 8 | App with a risky combination of access |
+| 100205 | 12 | App with a high-risk combination, such as sideloaded with accessibility |
 | 100210 | 3 | Posture report (every change, at least every 6 hours) |
 | 100212 | 10 | No screen lock |
 | 100213 | 10 | Storage encryption inactive or unsupported |

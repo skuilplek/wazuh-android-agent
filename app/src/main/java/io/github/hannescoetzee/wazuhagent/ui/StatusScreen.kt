@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.hannescoetzee.wazuhagent.DeviceInfo
 import io.github.hannescoetzee.wazuhagent.collectors.Capability
+import io.github.hannescoetzee.wazuhagent.collectors.InstalledApp
 import io.github.hannescoetzee.wazuhagent.collectors.PostureFinding
 import io.github.hannescoetzee.wazuhagent.queue.HistoryEvent
 import io.github.hannescoetzee.wazuhagent.queue.postureCheckDetail
@@ -72,6 +73,7 @@ fun StatusScreen(
     capabilities: List<Capability>,
     suPresent: Boolean,
     findings: List<PostureFinding>,
+    riskyApps: List<InstalledApp>,
     events: List<HistoryEvent>,
     activity: List<ActivityBucket>,
     activityRange: ActivityRange,
@@ -81,6 +83,7 @@ fun StatusScreen(
     onStop: () -> Unit,
     onOpenEvents: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenApp: (String) -> Unit,
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         ScreenHeader("Wazuh Agent", icon = AppIcons.Shield, trailingLabel = "v${DeviceInfo.appVersion}")
@@ -110,7 +113,7 @@ fun StatusScreen(
                 }
             }
 
-            AttentionCard(findings, capabilities.missingGrantable(suPresent), permissions)
+            AttentionCard(findings, riskyApps, capabilities.missingGrantable(suPresent), permissions, onOpenApp)
 
             if (ui.enrollment != null) ActivityCard(activity, activityRange, onActivityRange)
 
@@ -207,15 +210,31 @@ private fun HeroCard(ui: UiState, status: AgentStatus, onOpenSettings: () -> Uni
 }
 
 @Composable
-private fun AttentionCard(findings: List<PostureFinding>, missing: List<Capability>, permissions: PermissionActions) {
-    if (findings.isEmpty() && missing.isEmpty()) return
+private fun AttentionCard(
+    findings: List<PostureFinding>,
+    riskyApps: List<InstalledApp>,
+    missing: List<Capability>,
+    permissions: PermissionActions,
+    onOpenApp: (String) -> Unit,
+) {
+    if (findings.isEmpty() && riskyApps.isEmpty() && missing.isEmpty()) return
     val context = LocalContext.current
     SectionCard(
         title = "Needs attention",
         icon = Icons.Filled.Warning,
-        iconTint = if (findings.any { it.severe }) MaterialTheme.colorScheme.error else WazuhThemeColors.status.warning,
+        iconTint = if (findings.any { it.severe } || riskyApps.any { app -> app.risks.any { it.severe } }) MaterialTheme.colorScheme.error else WazuhThemeColors.status.warning,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            riskyApps.forEach { app ->
+                AttentionRow(
+                    icon = AppIcons.Apps,
+                    title = app.label,
+                    detail = app.risks.joinToString(". ") { it.title },
+                    severe = app.risks.any { it.severe },
+                    action = "View",
+                    onClick = { onOpenApp(app.packageName) },
+                )
+            }
             findings.sortedByDescending { it.severe }.forEach { finding ->
                 val fix = remember(finding.check) { finding.fixIntent()?.takeIf { it.resolveActivity(context.packageManager) != null } }
                 AttentionRow(

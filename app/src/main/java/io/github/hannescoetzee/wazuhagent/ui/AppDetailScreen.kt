@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hannescoetzee.wazuhagent.collectors.AppDetails
+import io.github.hannescoetzee.wazuhagent.collectors.AppRisk
 import io.github.hannescoetzee.wazuhagent.queue.HistoryEvent
 import io.github.hannescoetzee.wazuhagent.ui.components.AppIcon
 import io.github.hannescoetzee.wazuhagent.ui.components.CompactEventRow
@@ -99,6 +102,7 @@ private fun Installed(details: AppDetails, onOpenProfile: () -> Unit) {
             modifier = Modifier.weight(1f),
         ) { Text("Android settings") }
     }
+    if (app.risks.isNotEmpty()) RiskCard(app.risks)
     SectionCard("Installation") {
         FactRow("Version", details.version.ifEmpty { "Unknown" })
         FactRow("Installed from", details.installedFrom)
@@ -122,6 +126,22 @@ private fun Installed(details: AppDetails, onOpenProfile: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+@Composable
+private fun RiskCard(risks: List<AppRisk>) {
+    SectionCard("Why this app is risky", icon = Icons.Filled.Warning, iconTint = MaterialTheme.colorScheme.error) {
+        risks.forEach { risk ->
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(risk.title, style = MaterialTheme.typography.titleSmall)
+                Text(risk.explanation, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Text(
+            "Some apps need this access to do their job. If you did not install this one yourself, or do not know what it is for, remove it.",
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 

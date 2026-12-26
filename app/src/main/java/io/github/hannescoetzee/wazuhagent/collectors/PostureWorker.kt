@@ -11,7 +11,7 @@ import io.github.hannescoetzee.wazuhagent.service.AgentForegroundService
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 
-/** Periodic posture, package and process checks; runs even when Android has paused the service. */
+/** Periodic posture, package, permission and process checks; runs even when Android has paused the service. */
 class PostureWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext.app
@@ -27,6 +27,7 @@ class PostureWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         return runCatching {
             PostureCollector(applicationContext).collectAndReport(app.queue)
             PackageCollector(applicationContext, app.queue).reconcile()
+            PermissionCollector(applicationContext).collectAndReport(app.queue)
             ProcessCollector(applicationContext).collectAndReport(app.queue)
             Result.success()
         }.getOrElse { error ->

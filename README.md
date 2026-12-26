@@ -13,6 +13,9 @@ It reports:
 - **Apps**: installs, updates and removals, with the installer, sideload flag, granted
   dangerous permissions, and the signer SHA-256. A new or updated app, and the first
   inventory, also include the APK SHA-256. Later reconciles do not hash unchanged apps.
+- **Permissions**: an app that gains or loses a dangerous permission, found within about 15
+  minutes, and apps with a risky combination of access, such as a sideloaded app that can control
+  the screen or read messages. System apps are never called risky.
 - **Network**: changes in transport, VPN, addresses, DNS and Wi-Fi security. The Wi-Fi name
   is only included if you grant location permission.
 - **Failed unlocks**: each wrong PIN, pattern or password, if you turn on the agent's device
@@ -39,7 +42,10 @@ search, a filter per event type and a pause button. Clearing it does not touch t
 
 The **Apps** tab lists installed apps by source, sideloaded first. Each app shows its sensitive
 permissions and saved events, and a profile with its signing certificate, other apps from the
-same signer, and its components. These screens only read; they send nothing to the manager.
+same signer, and its components. The **Permissions** tab lists which apps hold the location,
+camera, messages, accessibility and other access. Android does not show other apps' "draw over
+apps" or "install unknown apps" setting, so those are not listed. These screens only read; they
+send nothing to the manager.
 
 ## Screenshots
 

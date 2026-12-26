@@ -14,6 +14,8 @@ fun eventTypeLabel(type: String): String = when (type) {
     "package" -> "App changes"
     "package_inventory" -> "App inventory"
     "package_summary" -> "App summaries"
+    "permission_change" -> "Permission changes"
+    "app_risk" -> "Risky apps"
     "network" -> "Network"
     "network_log" -> "App connections"
     "security_log" -> "Security log"
@@ -89,6 +91,18 @@ fun describeEvent(type: String, body: JSONObject, appLabel: (String) -> String? 
             "App summary",
             "${body.optInt("total")} apps, ${body.optInt("sideloaded_count")} not from an app store",
         )
+        "permission_change" -> {
+            val gained = body.optJSONArray("gained").strings().map(::permissionName)
+            val lost = body.optJSONArray("lost").strings().map(::permissionName)
+            EventText(
+                if (gained.isNotEmpty()) "$app gained a permission" else "$app lost a permission",
+                joined(
+                    gained.takeIf { it.isNotEmpty() }?.let { "Gained: " + it.joinToString() },
+                    lost.takeIf { it.isNotEmpty() }?.let { "Lost: " + it.joinToString() },
+                ),
+            )
+        }
+        "app_risk" -> EventText("$app is risky", text("detail"))
         "network" -> network(body, ::text)
         "network_log" -> EventText(
             if (text("kind") == "dns") "$app looked up ${text("hostname")}" else "$app connected to ${text("ip")}:${text("port")}",
@@ -182,6 +196,9 @@ private fun installSource(body: JSONObject): String = when (body.optString("inst
 }
 
 private fun joined(vararg parts: String?): String = parts.filter { !it.isNullOrEmpty() }.joinToString(" · ")
+
+/** "read sms" for `android.permission.READ_SMS`. */
+private fun permissionName(name: String): String = name.substringAfterLast('.').replace('_', ' ').lowercase()
 
 private fun readable(name: String): String = name.replace('_', ' ').replaceFirstChar { it.uppercase() }
 

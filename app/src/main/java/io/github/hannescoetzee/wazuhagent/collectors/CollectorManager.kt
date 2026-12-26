@@ -29,6 +29,7 @@ class CollectorManager(
     private val packages = PackageCollector(context, queue)
     private val network = NetworkCollector(context, queue, onNetworkAvailable)
     private val posture = PostureCollector(context)
+    private val permissions = PermissionCollector(context)
     private var postureJob: Job? = null
 
     /** Reports debugging and accessibility changes right away instead of on the next periodic run. */
@@ -49,6 +50,7 @@ class CollectorManager(
         scope.launch {
             runCatching { posture.collectAndReport(queue) }.logUnlessCancelled("Posture collection failed")
             runCatching { packages.reconcile() }.logUnlessCancelled("Package reconcile failed")
+            runCatching { permissions.collectAndReport(queue) }.logUnlessCancelled("Permission collection failed")
             runCatching { ProcessCollector(context).collectAndReport(queue) }.logUnlessCancelled("Process collection failed")
             runCatching { SecurityLogCollector(context).collectPreReboot(queue) }
                 .logUnlessCancelled("Pre-reboot security log collection failed")
@@ -67,6 +69,7 @@ class CollectorManager(
         postureJob = scope.launch {
             delay(SETTINGS_SETTLE_MS)
             runCatching { posture.collectAndReport(queue) }.logUnlessCancelled("Posture collection failed")
+            runCatching { permissions.collectAndReport(queue) }.logUnlessCancelled("Permission collection failed")
         }
     }
 
@@ -89,7 +92,7 @@ class CollectorManager(
 
         /** A new agent id on the manager should get a fresh inventory and first posture report. */
         fun resetState(context: Context) {
-            listOf("posture_state", "package_state", "network_state", "process_state").forEach {
+            listOf("posture_state", "package_state", "network_state", "process_state", PermissionCollector.PREFS).forEach {
                 context.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit()
             }
         }

@@ -73,9 +73,9 @@ enum class EventKind(val color: Color) {
     companion object {
         fun of(type: String): EventKind = when {
             type.startsWith("posture") -> POSTURE
-            type.startsWith("package") -> PACKAGE
+            type.startsWith("package") || type == "permission_change" -> PACKAGE
             type.startsWith("network") -> NETWORK
-            type == "security_log" -> SECURITY
+            type == "security_log" || type == "app_risk" -> SECURITY
             type == "unlock" || type == "agent_admin" || type == "response" || type == "location" -> DEVICE
             type == "threat_intel" -> SECURITY
             type == "agent_log" -> AGENT

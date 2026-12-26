@@ -34,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hannescoetzee.wazuhagent.collectors.AppSource
 import io.github.hannescoetzee.wazuhagent.collectors.InstalledApp
@@ -49,11 +48,6 @@ fun AppsScreen(viewModel: AppsViewModel, onOpen: (String) -> Unit) {
     val apps by viewModel.apps.collectAsStateWithLifecycle()
     var search by rememberSaveable { mutableStateOf("") }
     var source by rememberSaveable { mutableStateOf<AppSource?>(null) }
-    // Also after returning from Android's settings, where an app may have been removed.
-    LifecycleResumeEffect(viewModel) {
-        viewModel.refresh()
-        onPauseOrDispose { }
-    }
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Apps")
@@ -118,7 +112,7 @@ private fun AppList(sections: Map<AppSource, List<InstalledApp>>, onOpen: (Strin
 }
 
 @Composable
-private fun AppRow(app: InstalledApp, onClick: () -> Unit) {
+internal fun AppRow(app: InstalledApp, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -145,13 +139,15 @@ private fun AppRow(app: InstalledApp, onClick: () -> Unit) {
 @Composable
 internal fun AppBadges(app: InstalledApp, showSource: Boolean) {
     val status = WazuhThemeColors.status
+    val risky = app.risks.isNotEmpty()
     val warnings = app.access.sorted().map { it.label } + listOfNotNull("Debuggable".takeIf { app.debuggable })
-    if (!showSource && warnings.isEmpty() && app.enabled) return
+    if (!showSource && !risky && warnings.isEmpty() && app.enabled) return
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.padding(top = 2.dp),
     ) {
+        if (risky) StatusPill("Risky", MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.errorContainer, compact = true)
         if (showSource) {
             if (app.source == AppSource.SIDELOADED) {
                 StatusPill(app.source.label, status.warning, status.warningContainer, compact = true)

@@ -31,7 +31,11 @@ data class InstalledApp(
     val enabled: Boolean,
     val debuggable: Boolean,
     val access: Set<SpecialAccess>,
-)
+    /** Dangerous permissions the app holds now, with their full names. */
+    val permissions: Set<String> = emptySet(),
+) {
+    val risks: List<AppRisk> get() = appRisks(source, access, permissions)
+}
 
 data class GrantedPermission(val name: String, val label: String)
 
@@ -148,6 +152,7 @@ class InstalledApps(private val context: Context) {
         enabled = info.applicationInfo?.enabled != false,
         debuggable = (info.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_DEBUGGABLE != 0,
         access = access[info.packageName].orEmpty(),
+        permissions = reader.grantedDangerousPermissions(info).toSet(),
     )
 
     private fun installedFrom(info: PackageInfo): String {

@@ -30,6 +30,15 @@ class EventTextTest {
     }
 
     @Test
+    fun describesPermissionChangesAndRisks() {
+        assertEquals(
+            EventText("Chat gained a permission", "Gained: read sms, camera"),
+            describe("permission_change", """{"package":"com.chat","gained":["android.permission.READ_SMS","android.permission.CAMERA"],"lost":[]}"""),
+        )
+        assertEquals(EventText("Chat is risky", "Can read login codes"), describe("app_risk", """{"package":"com.chat","detail":"Can read login codes"}"""))
+    }
+
+    @Test
     fun describesUnlocks() {
         assertEquals(EventText("Failed unlock attempt", "4 in a row"), describe("unlock", """{"result":"failed","failed_attempts":4}"""))
         assertEquals(EventText("Phone unlocked", "After 1 failed attempt"), describe("unlock", """{"result":"success","failures_before":1}"""))

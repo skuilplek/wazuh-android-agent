@@ -6,6 +6,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.PermissionInfo
 import android.os.Build
+import java.util.concurrent.ConcurrentHashMap
 
 /** What Android says about installed packages, for the package events and the app screens. */
 class PackageReader(context: Context) {
@@ -21,7 +22,7 @@ class PackageReader(context: Context) {
             .sorted()
     }
 
-    private val dangerousCache = HashMap<String, Boolean>()
+    private val dangerousCache = ConcurrentHashMap<String, Boolean>()
 
     private fun isDangerous(permission: String): Boolean = dangerousCache.getOrPut(permission) {
         runCatching {

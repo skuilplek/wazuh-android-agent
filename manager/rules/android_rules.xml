@@ -13,7 +13,7 @@
   <!-- Base: any event from the Android agent -->
   <rule id="100200" level="0">
     <decoded_as>json</decoded_as>
-    <field name="android.type" type="pcre2">^(posture|posture_finding|posture_change|package|package_inventory|package_summary|network|agent_log|unlock|agent_admin|security_log|network_log|process_snapshot|threat_intel|response|location)$</field>
+    <field name="android.type" type="pcre2">^(posture|posture_finding|posture_change|package|package_inventory|package_summary|network|agent_log|unlock|agent_admin|security_log|network_log|process_snapshot|threat_intel|response|location|permission_change|app_risk)$</field>
     <description>Android agent event</description>
   </rule>
 
@@ -186,6 +186,45 @@
     <field name="android.type">^package_summary$</field>
     <description>Android app summary: $(android.total) apps, $(android.sideloaded_count) not from an app store</description>
     <group>android_package,android_inventory,</group>
+  </rule>
+
+  <!-- ===================== Permissions ===================== -->
+
+  <rule id="100201" level="3">
+    <if_sid>100200</if_sid>
+    <field name="android.type">^permission_change$</field>
+    <description>Android app $(android.label) ($(android.package)) $(android.change) permissions. Gained: $(android.gained) Lost: $(android.lost)</description>
+    <group>android_permission,</group>
+  </rule>
+
+  <rule id="100202" level="6">
+    <if_sid>100201</if_sid>
+    <field name="android.system_app">^false$</field>
+    <field name="android.gained" type="pcre2">\.(READ_SMS|RECEIVE_SMS|RECORD_AUDIO|CAMERA|ACCESS_BACKGROUND_LOCATION|READ_CALL_LOG|READ_CONTACTS)\b</field>
+    <description>Android app $(android.label) ($(android.package)) gained sensitive access: $(android.gained)</description>
+    <group>android_permission,</group>
+  </rule>
+
+  <rule id="100203" level="9">
+    <if_sid>100202</if_sid>
+    <field name="android.sideloaded">^true$</field>
+    <description>Android app from outside an app store gained sensitive access: $(android.package) $(android.gained)</description>
+    <group>android_permission,android_sideload,</group>
+  </rule>
+
+  <!-- Access that is dangerous together. Sent once per app and combination, also when it is there at enrollment. -->
+  <rule id="100204" level="8">
+    <if_sid>100200</if_sid>
+    <field name="android.type">^app_risk$</field>
+    <description>Risky Android app $(android.label) ($(android.package)): $(android.detail)</description>
+    <group>android_permission,android_risk,</group>
+  </rule>
+
+  <rule id="100205" level="12">
+    <if_sid>100204</if_sid>
+    <field name="android.severity">^high$</field>
+    <description>High-risk Android app $(android.label) ($(android.package)): $(android.detail)</description>
+    <group>android_permission,android_risk,android_stalkerware,</group>
   </rule>
 
   <!-- ===================== Security log (Device Owner only) ===================== -->
